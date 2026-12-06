@@ -137,6 +137,11 @@ final class ARDSessionCore: Sendable, InputSink {
         case symbol(UInt32)
     }
 
+    struct PressedKey: Equatable {
+        var keysym: UInt32
+        var virtualKeyCode: UInt16?
+    }
+
     /// What a move that may replace an earlier one moves: only a move of the same kind does.
     enum MoveKind {
         case pointer
@@ -171,7 +176,7 @@ final class ARDSessionCore: Sendable, InputSink {
         var placements: [DisplayID: DisplayPlacement] = [:]
         var controlMode: ControlMode = .control
         var isSuspended = false
-        var keysDown: [KeyIdentity: UInt32] = [:]
+        var keysDown: [KeyIdentity: PressedKey] = [:]
         var buttonsDown: PointerButtons = []
         var lastPointer: (x: UInt16, y: UInt16) = (0, 0)
         /// The layout ``lastPointer`` is a position in; `nil` before there is one.
@@ -210,6 +215,7 @@ final class ARDSessionCore: Sendable, InputSink {
         /// `nil` when the Mac's is one macOS does not come with. Taken to be the US one until the Mac has
         /// named one: while an input method is on, it names only that.
         var keyMap: MacKeyMap? = .us
+        var isInputMethodOn = false
         /// The Mac's own displays are asleep (status 5) rather than awake (status 6).
         var areRemoteDisplaysAsleep = false
         /// The Mac said it takes no input from this viewer (status 10) and has not said otherwise since.
@@ -462,26 +468,35 @@ final class ARDSessionCore: Sendable, InputSink {
             case .key(let key):
                 let identity: KeyIdentity? = key.key.map(KeyIdentity.position)
                 if key.phase == .down {
-                    guard let keysym = Keysym.forEvent(key, style: keyStyle) else { return }
+                    let virtualKeyCode = keyStyle == .mac && inputCipher != nil ? MacVirtualKeyCode.forEvent(key, on: shared.keyMap) : nil
+                    // A dead key has a code and no character.
+                    guard let keysym = Keysym.forEvent(key, style: keyStyle) ?? virtualKeyCode.map({ _ in X11Keysym.void }) else { return }
                     let slot = identity ?? .symbol(keysym)
                     // A key already down goes down again only as a repeat (the Mac does not repeat a
                     // key a viewer holds), and as what it was pressed as.
                     if let pressed = shared.keysDown[slot] {
                         guard key.isRepeat else { return }
-                        messages.append(keyMessage(keysym: pressed, isDown: true, &shared))
+                        messages.append(keyMessage(keysym: pressed.keysym, virtualKeyCode: pressed.virtualKeyCode, isDown: true, &shared))
                         return
                     }
-                    shared.keysDown[slot] = keysym
-                    messages.append(keyMessage(keysym: keysym, isDown: true, &shared))
+                    let pressed = PressedKey(keysym: keysym, virtualKeyCode: virtualKeyCode)
+                    shared.keysDown[slot] = pressed
+                    messages.append(keyMessage(keysym: pressed.keysym, virtualKeyCode: pressed.virtualKeyCode, isDown: true, &shared))
                 } else {
-                    // Release the keysym that was pressed, whatever the event now says it types.
+                    // Release what was pressed, whatever the event now says it types.
                     let slot = identity ?? Keysym.forEvent(key, style: keyStyle).map(KeyIdentity.symbol)
-                    guard let slot, let keysym = shared.keysDown.removeValue(forKey: slot) else { return }
-                    messages.append(keyMessage(keysym: keysym, isDown: false, &shared))
+                    guard let slot, let pressed = shared.keysDown.removeValue(forKey: slot) else { return }
+                    messages.append(keyMessage(keysym: pressed.keysym, virtualKeyCode: pressed.virtualKeyCode, isDown: false, &shared))
                 }
             case .text(let text) where keyStyle == .mac:
-                for stroke in MacTyping.strokes(for: text, layout: shared.keyMap, held: Array(shared.keysDown.values)) {
-                    messages.append(keyMessage(keysym: stroke.keysym, isDown: stroke.isDown, &shared))
+                // An input method on the Mac composes with keys only: a "." that comes as a character
+                // stays one, where the key types "。". What was not typed key by key (a paste, a
+                // dictated sentence) is meant as it is.
+                let isKeyForInputMethod = shared.isInputMethodOn && shared.isSecureInputActive != true && text.count == 1 && text.first!.isASCII
+                for stroke in MacTyping.strokes(for: text, layout: shared.keyMap, held: shared.keysDown.values.map(\.keysym)) {
+                    messages.append(keyMessage(
+                        keysym: stroke.keysym, virtualKeyCode: isKeyForInputMethod ? stroke.keyCode : nil, isDown: stroke.isDown, &shared
+                    ))
                 }
             case .text(let text):
                 for keysym in text.flatMap({ X11Keysym.keysyms(for: $0, style: keyStyle) }) {
@@ -928,7 +943,9 @@ final class ARDSessionCore: Sendable, InputSink {
 
     private func releaseEverything(_ shared: inout Shared) -> [Data] {
         shared.restingPointer = nil
-        var messages = shared.keysDown.values.map { keyMessage(keysym: $0, isDown: false, &shared) }
+        var messages = shared.keysDown.values.map {
+            keyMessage(keysym: $0.keysym, virtualKeyCode: $0.virtualKeyCode, isDown: false, &shared)
+        }
         shared.keysDown.removeAll()
         if !shared.buttonsDown.isEmpty {
             shared.buttonsDown = []
@@ -982,9 +999,20 @@ final class ARDSessionCore: Sendable, InputSink {
     }
 
     /// One key event on the wire: encrypted when the session can, as Screen Sharing.app sends it.
-    func keyMessage(keysym: UInt32, isDown: Bool, _ shared: inout Shared) -> Data {
+    func keyMessage(keysym: UInt32, virtualKeyCode: UInt16? = nil, isDown: Bool, _ shared: inout Shared) -> Data {
         guard let inputCipher else { return ClientMessage.keyEvent(keysym: keysym, isDown: isDown) }
-        let block = EncryptedInputEvent.keyBlock(keysym: keysym, isDown: isDown, elapsedMicroseconds: Self.elapsedMicroseconds(&shared))
+        let elapsed = Self.elapsedMicroseconds(&shared)
+        if let virtualKeyCode {
+            let block = EncryptedInputEvent.keyBlock(
+                keysym: keysym,
+                isDown: isDown,
+                elapsedMicroseconds: elapsed,
+                keyboardType: MacVirtualKeyCode.ansiKeyboardType,
+                virtualKeyCode: virtualKeyCode
+            )
+            return inputCipher.message(flags: EncryptedInputEvent.keyCodeFlags, block: block)
+        }
+        let block = EncryptedInputEvent.keyBlock(keysym: keysym, isDown: isDown, elapsedMicroseconds: elapsed)
         return inputCipher.message(flags: EncryptedInputEvent.plainFlags, block: block)
     }
 
@@ -1521,7 +1549,7 @@ struct AudioDecoding {
 
 extension ARDSessionCore.Shared {
     mutating func inputSourceChanged(to identifier: String) {
-        guard !identifier.isEmpty, !MacKeyMap.isInputMethod(identifier) else { return }
-        keyMap = MacKeyMap(inputSource: identifier)
+        isInputMethodOn = MacKeyMap.isInputMethod(identifier)
+        if !isInputMethodOn, !identifier.isEmpty { keyMap = MacKeyMap(inputSource: identifier) }
     }
 }

@@ -368,6 +368,8 @@ func runSession(_ arguments: Arguments) async throws {
 /// Plays a small input script: steps separated by `;`.
 ///
 ///     key:cmd+space        press a key with modifiers, as a hardware keyboard would report it
+///     key:shift+0x2d=?     the same for a key of another layout: its HID usage and what it types
+///                          (nothing after "=" for a dead key)
 ///     text:hello world     committed text, as a software keyboard would send it
 ///     wait:1500            pause, in milliseconds
 ///     show:all  show:ID    Standard mode: show all of the Mac's displays, or the one with that id
@@ -438,14 +440,17 @@ func runInputScript(_ script: String, on session: any RemoteSession, wantsHDR wa
             session.input.send(.text(argument))
         case "key":
             let parts = argument.lowercased().split(separator: "+").map(String.init)
-            guard let name = parts.last, let key = keys[name] else { throw Failure("unknown key in “\(step)”") }
+            let usage = parts.last.flatMap { $0.hasPrefix("0x") ? $0.dropFirst(2).split(separator: "=", omittingEmptySubsequences: false) : nil }
+            guard let name = parts.last,
+                  let key = usage.flatMap({ UInt16($0[0], radix: 16) }).map(KeyCode.init(rawValue:)) ?? keys[name]
+            else { throw Failure("unknown key in “\(step)”") }
             let held = modifierKeys.filter { parts.dropLast().contains($0.name) }
             var modifiers: KeyModifiers = []
             for modifier in held {
                 session.input.send(.key(KeyEvent(key: modifier.key, modifiers: modifiers, phase: .down)))
                 modifiers.insert(modifier.flag)
             }
-            let character = name.count == 1 ? name : nil
+            let character = usage.map { $0.count > 1 && !$0[1].isEmpty ? String($0[1]) : nil } ?? (name.count == 1 ? name : nil)
             session.input.send(.key(KeyEvent(key: key, characters: character, charactersIgnoringModifiers: character, modifiers: modifiers, phase: .down)))
             try await Task.sleep(for: .milliseconds(40))
             session.input.send(.key(KeyEvent(key: key, characters: character, charactersIgnoringModifiers: character, modifiers: modifiers, phase: .up)))

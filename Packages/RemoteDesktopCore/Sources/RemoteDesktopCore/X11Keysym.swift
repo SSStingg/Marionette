@@ -33,6 +33,8 @@ public enum X11Keysym {
     public static let altRight: UInt32 = 0xffea
     public static let superLeft: UInt32 = 0xffeb
     public static let superRight: UInt32 = 0xffec
+    /// No character: for a key that is known by something else.
+    public static let void: UInt32 = 0xffffff
 
     /// Which keysyms the Option and Command keys are sent as.
     public enum ModifierStyle: Sendable {

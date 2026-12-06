@@ -53,6 +53,11 @@ Each layer depends only on the ones below it.
   and replaces what dictation or swipe typing put in, only where it can see text. The remote text
   cannot be seen, so `KeyboardDocument` stands in for it and turns the keyboard's edits into Delete
   presses and text.
+- **A Mac gets keys as key codes where its layout has a key that does the same.** The keyboard here
+  and the Mac's layout may differ, and the Mac's decides what a code types. `MacKeyMap` holds what
+  every key types on each of macOS's layouts (written by `Scripts/make-mac-layouts.swift`), and
+  `MacVirtualKeyCode` picks the key; what no key types goes as a character. Text from the system
+  keyboard goes as characters, with the modifiers the Mac's layout takes for them.
 - **The simulated back end ships in the app.** It powers the demo computer, the UI tests and the
   screenshots through named scenarios (`ScenarioCatalog`).
 - **C libraries keep to one thread each.** libssh2 runs non-blocking on a serial queue; LibVNCClient

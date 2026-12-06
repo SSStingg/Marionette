@@ -253,12 +253,13 @@ and High Performance alike *(captured, then observed in both modes)*.
   `00 00`, `u16` keyboard type (`0x5b` from Apple's viewer), `u16` virtual key code. Recorded:
   `ff 01 00 00 00 63 00 18 57 79 00 00 00 5b 00 08` is "c" going down (key code 8). Apple's viewer
   sends flags `03`.
-- **Bit 1 of a key's flags means "use the key code in the block"**. With flags `03` and the last six
-  bytes zero, ⌘Space did nothing. With flags `00` or `01` and those bytes zero, typing (Shift,
-  digits, punctuation, ⌘Space) worked exactly as with plain `0x04` events: the Mac maps the keysym
-  itself.
-- Flags `00` on every key and pointer event, with no key code, work for typing, ⌘Space, double
-  clicks, and drags in both directions.
+- **Flags `03` mean "use the key code in the block"**. `screensharingd` asks for bit 0 where it unpacks
+  the block and for bit 1 where it handles keys *(static analysis)*. With flags `03` and the last six
+  bytes zero, ⌘Space did nothing; with `00` or `01` and those bytes zero, the Mac maps the keysym
+  itself, as for a plain `0x04` event. How the two differ is under [Keys](#keys).
+- ScreensharingAgent goes by the keysym even so while secure input is on, and drops key code `0x72`
+  (Help, where other keyboards have Insert) *(static analysis)*.
+- Flags `00` on pointer events work for clicks, double clicks and drags in both directions.
 - ScreensharingAgent ignores a pointer event whose clamped position and button mask equal the last
   ones it posted ("same event - ignore" in its log); that state outlives a viewer's session
   *(static analysis)*.
@@ -611,8 +612,14 @@ Keys are X11 keysyms in `KeyEvent` (`0x04`) or inside `0x10` blocks.
   UTF-16 surrogates as two Unicode keysyms (`0x0100D83D`, `0x0100DC4D`) type it, so ❤️, 👍🏽, 🇫🇷 and
   👩‍💻 arrive intact one scalar or surrogate per keysym. (TigerVNC takes the plain `0x01xxxxxx`
   keysyms instead.)
-- Keysyms are typed as the characters they name, so dead keys do not compose: Option-E then E gives
-  "ee", not "é".
+- **A key code is a key of the Mac's own keyboard.** Its layout decides what the key types: on the
+  German one key 16, Y on a US keyboard, types "z". The event carries the keyboard type of the block
+  (`0x28` is ANSI), whatever keyboard the Mac has. Dead keys compose ("´" then E gives "é"), Option
+  shortcuts reach the apps that listen for them, and an input method takes the keys: with Pinyin on,
+  the "." key types "。".
+- **A keysym is typed as the character it names.** Dead keys do not compose: Option-E then E gives
+  "ee". Shift and Option held with it are replaced by those the layout takes for the character. With
+  Pinyin on, letters are composed all the same, but "." and "?" stay as they are.
 - **The Mac posts no modifier keys of its own.** For a keysym that takes Shift or Option it finds the
   key in its current layout and sets the flag on that key's event, with no `flagsChanged` event and
   no device-dependent bit: "!" is key 18 with Shift in its flags. Apps that read characters type it
@@ -621,6 +628,8 @@ Keys are X11 keysyms in `KeyEvent` (`0x04`) or inside `0x10` blocks.
   the layout does not need is ignored: Shift around "{" on the German layout still gives Option-8.
 - Encoding `0x455` names the Mac's input source (`com.apple.keylayout.German`): a `u16` length, then a
   `u16` version, a `u32` whose bit 0 means secure input is on, and the identifier with a `u16` length.
+  While an input method is on it names only that (`com.apple.inputmethod.SCIM.ITABC`). The keys then
+  have the layout that was on before: with German before it, Shift and key 44 typed "_", not "?".
 - Typed text with quotes, `&` and non-ASCII letters arrives intact; Return, ⌘N, ⌘Q and ⌘⇧3 act.
 
 ### Pointer

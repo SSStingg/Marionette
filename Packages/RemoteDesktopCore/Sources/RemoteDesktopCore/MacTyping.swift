@@ -13,6 +13,8 @@ public enum MacTyping {
     /// One key going down or up.
     public struct Stroke: Sendable, Hashable {
         public var keysym: UInt32
+        /// The virtual key code of the key that types the character, where there is one.
+        public var keyCode: UInt16?
         public var isDown: Bool
     }
 
@@ -38,8 +40,8 @@ public enum MacTyping {
             for keysym in wanted where !pressed.contains(keysym) { strokes.append(Stroke(keysym: keysym, isDown: true)) }
             pressed = wanted
             for keysym in X11Keysym.keysyms(for: character, style: .mac) {
-                strokes.append(Stroke(keysym: keysym, isDown: true))
-                strokes.append(Stroke(keysym: keysym, isDown: false))
+                strokes.append(Stroke(keysym: keysym, keyCode: key?.keyCode, isDown: true))
+                strokes.append(Stroke(keysym: keysym, keyCode: key?.keyCode, isDown: false))
             }
         }
         for keysym in pressed.reversed() { strokes.append(Stroke(keysym: keysym, isDown: false)) }
