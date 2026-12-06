@@ -10,6 +10,30 @@
             "state": "new",
             "value": "Marionette"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marionette"
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription": {
+      "comment": "Shown by the system when it asks whether the app may use Face ID.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marionette uses Face ID to unlock the passwords and SSH keys you protect with it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marionette 使用面容 ID 来解锁你用它保护的密码和 SSH 密钥。"
+          }
         }
       }
     },
@@ -21,6 +45,12 @@
           "stringUnit": {
             "state": "new",
             "value": "Marionette uses the local network to find computers near you and to connect to them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marionette 使用本地网络来查找附近的电脑并连接到它们。"
           }
         }
       }

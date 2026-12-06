@@ -1,38 +1,518 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ is using this Mac, and it offers no way to share it with this account." : {},
-    "Another High Performance session from this device to this Mac is using its media ports." : {},
-    "Another viewer is using this Mac's High Performance stream." : {},
-    "Browsing the Mac's files needs Remote Login." : {},
-    "Clipboard sharing is switched off for this computer." : {},
-    "Display %lld" : {},
-    "Mac Screen Sharing" : {},
-    "Marionette" : {},
-    "Port %u is in use on this device." : {},
-    "The computer accepted the password but could not prove it is the Mac it claims to be. It may not be the computer you meant to reach." : {},
-    "The computer isn’t a Mac with Screen Sharing (it speaks RFB %@)." : {},
-    "the Mac closed the connection" : {},
-    "The Mac closed the connection after its picture stopped, as it does after a logout." : {},
-    "The Mac closed the connection." : {},
-    "the Mac could not start the media stream (%@)" : {},
-    "The Mac couldn't save to “%@”. This account may not be allowed to write there." : {},
-    "the Mac named %lld picture ports for %lld displays" : {},
-    "the Mac named media ports this viewer cannot use (sound %u, pictures %@)" : {},
-    "The Mac sent something unexpected (%@)." : {},
-    "The Mac stopped responding to the transfer." : {},
-    "The Mac stopped responding." : {},
-    "The Mac stopped sending part way (error %d)." : {},
-    "the Mac's screens (%lld × %lld pixels) are too large for this device; choose one display" : {},
-    "The person at the Mac ended screen sharing." : {},
-    "The session ended before the transfer finished." : {},
-    "The user name and password must each be shorter than 64 bytes." : {},
-    "The user name or password is incorrect, or this account is not allowed to share the screen." : {},
-    "Turn on Remote Management in the Mac’s Sharing settings to use curtain mode." : {},
-    "Virtual Display" : {},
-    "“%@” changed while it was being sent." : {},
-    "“%@” isn't a file or folder that can be sent." : {},
-    "“%@” isn't on the Mac, or this account can't read it." : {}
+    "%@ is using this Mac, and it offers no way to share it with this account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is using this Mac, and it offers no way to share it with this account."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在使用这台 Mac，且不提供与此账户共享的方式。"
+          }
+        }
+      }
+    },
+    "Another High Performance session from this device to this Mac is using its media ports." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another High Performance session from this device to this Mac is using its media ports."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备到这台 Mac 的另一个高性能会话正在使用其媒体端口。"
+          }
+        }
+      }
+    },
+    "Another viewer is using this Mac's High Performance stream." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another viewer is using this Mac's High Performance stream."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个查看者正在使用这台 Mac 的高性能视频流。"
+          }
+        }
+      }
+    },
+    "Browsing the Mac's files needs Remote Login." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsing the Mac's files needs Remote Login."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览 Mac 上的文件需要打开「远程登录」。"
+          }
+        }
+      }
+    },
+    "Clipboard sharing is switched off for this computer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clipboard sharing is switched off for this computer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此电脑的剪贴板共享已关闭。"
+          }
+        }
+      }
+    },
+    "Display %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器 %lld"
+          }
+        }
+      }
+    },
+    "Mac Screen Sharing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac Screen Sharing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 屏幕共享"
+          }
+        }
+      }
+    },
+    "Marionette" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marionette"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marionette"
+          }
+        }
+      }
+    },
+    "Port %u is in use on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port %u is in use on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口 %u 已被此设备占用。"
+          }
+        }
+      }
+    },
+    "The computer accepted the password but could not prove it is the Mac it claims to be. It may not be the computer you meant to reach." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer accepted the password but could not prove it is the Mac it claims to be. It may not be the computer you meant to reach."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑接受了密码，但无法证明它就是它所声称的 Mac。它可能不是你要连接的电脑。"
+          }
+        }
+      }
+    },
+    "The computer isn’t a Mac with Screen Sharing (it speaks RFB %@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer isn’t a Mac with Screen Sharing (it speaks RFB %@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑不是打开了屏幕共享的 Mac（它使用 RFB %@）。"
+          }
+        }
+      }
+    },
+    "the Mac closed the connection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac closed the connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 关闭了连接"
+          }
+        }
+      }
+    },
+    "The Mac closed the connection after its picture stopped, as it does after a logout." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac closed the connection after its picture stopped, as it does after a logout."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面停止后，Mac 关闭了连接，就像注销后一样。"
+          }
+        }
+      }
+    },
+    "The Mac closed the connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac closed the connection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 关闭了连接。"
+          }
+        }
+      }
+    },
+    "the Mac could not start the media stream (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac could not start the media stream (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 无法启动媒体流（%@）"
+          }
+        }
+      }
+    },
+    "The Mac couldn't save to “%@”. This account may not be allowed to write there." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac couldn't save to “%@”. This account may not be allowed to write there."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 无法存储到“%@”。此账户可能没有写入权限。"
+          }
+        }
+      }
+    },
+    "the Mac named %lld picture ports for %lld displays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac named %lld picture ports for %lld displays"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 为 %lld 台显示器指定了 %lld 个画面端口"
+          }
+        }
+      }
+    },
+    "the Mac named media ports this viewer cannot use (sound %u, pictures %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac named media ports this viewer cannot use (sound %u, pictures %@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 指定的媒体端口此查看器无法使用（声音 %u，画面 %@）"
+          }
+        }
+      }
+    },
+    "The Mac sent something unexpected (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac sent something unexpected (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 发送了意外内容（%@）。"
+          }
+        }
+      }
+    },
+    "The Mac stopped responding to the transfer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac stopped responding to the transfer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 停止响应传输。"
+          }
+        }
+      }
+    },
+    "The Mac stopped responding." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac stopped responding."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 停止响应。"
+          }
+        }
+      }
+    },
+    "The Mac stopped sending part way (error %d)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac stopped sending part way (error %d)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 中途停止发送（错误 %d）。"
+          }
+        }
+      }
+    },
+    "the Mac's screens (%lld × %lld pixels) are too large for this device; choose one display" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac's screens (%lld × %lld pixels) are too large for this device; choose one display"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 的屏幕（%lld × %lld 像素）对这台设备来说太大了；请选择一台显示器"
+          }
+        }
+      }
+    },
+    "The person at the Mac ended screen sharing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The person at the Mac ended screen sharing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 前的人结束了屏幕共享。"
+          }
+        }
+      }
+    },
+    "The session ended before the transfer finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The session ended before the transfer finished."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传输完成前会话已结束。"
+          }
+        }
+      }
+    },
+    "The user name and password must each be shorter than 64 bytes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The user name and password must each be shorter than 64 bytes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名和密码各不得超过 64 字节。"
+          }
+        }
+      }
+    },
+    "The user name or password is incorrect, or this account is not allowed to share the screen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The user name or password is incorrect, or this account is not allowed to share the screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名或密码不正确，或此账户不允许共享屏幕。"
+          }
+        }
+      }
+    },
+    "Turn on Remote Management in the Mac’s Sharing settings to use curtain mode." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Remote Management in the Mac’s Sharing settings to use curtain mode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要使用幕布模式，请在 Mac 的「共享」设置中打开「远程管理」。"
+          }
+        }
+      }
+    },
+    "Virtual Display" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Virtual Display"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "虚拟显示器"
+          }
+        }
+      }
+    },
+    "“%@” changed while it was being sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” changed while it was being sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”在发送过程中发生了变化。"
+          }
+        }
+      }
+    },
+    "“%@” isn't a file or folder that can be sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” isn't a file or folder that can be sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”不是可以发送的文件或文件夹。"
+          }
+        }
+      }
+    },
+    "“%@” isn't on the Mac, or this account can't read it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” isn't on the Mac, or this account can't read it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”不在 Mac 上，或此账户无法读取它。"
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }

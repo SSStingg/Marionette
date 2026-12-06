@@ -1,10 +1,70 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "could not create local sockets: %@" : {},
-    "LibVNCClient could not create a client" : {},
-    "the server ended the handshake" : {},
-    "the server sent something the client could not read" : {}
+    "could not create local sockets: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "could not create local sockets: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建本地套接字：%@"
+          }
+        }
+      }
+    },
+    "LibVNCClient could not create a client" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LibVNCClient could not create a client"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LibVNCClient 无法创建客户端"
+          }
+        }
+      }
+    },
+    "the server ended the handshake" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the server ended the handshake"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器结束了握手"
+          }
+        }
+      }
+    },
+    "the server sent something the client could not read" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the server sent something the client could not read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器发送了客户端无法读取的内容"
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }
