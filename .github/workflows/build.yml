@@ -5,6 +5,8 @@
 # release tag marks a commit that has already been built, so pushing one starts nothing. The
 # archive is uploaded as the artifact "Marionette.xcarchive" (a zip, which keeps the bundle's
 # symlinks); Scripts/sign-archive.sh signs it for a device or for App Store Connect.
+# The archive is also packaged as an unsigned .ipa and uploaded as the artifact
+# "Marionette.ipa" (zh-Hans fork addition).
 name: Build
 
 on:
@@ -93,6 +95,16 @@ jobs:
           plist=build/Marionette.xcarchive/Info.plist
           echo "Marionette $(plutil -extract ApplicationProperties.CFBundleShortVersionString raw "$plist") ($(plutil -extract ApplicationProperties.CFBundleVersion raw "$plist")), unsigned" >> "$GITHUB_STEP_SUMMARY"
 
+      # zh-Hans fork: also package an unsigned .ipa from the archive, so it can be
+      # downloaded and signed by hand. Upstream only uploads the .xcarchive.
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          ditto build/Marionette.xcarchive/Products/Applications/Marionette.app build/Payload/Marionette.app
+          ditto -c -k --keepParent build/Payload build/Marionette.ipa
+          ls -l build/Marionette.ipa
+          unzip -t build/Marionette.ipa | tail -1
+
       - name: Save the compilation cache
         if: env.SAVE_CACHES == 'true'
         uses: actions/cache/save@v4
@@ -104,6 +116,15 @@ jobs:
         with:
           name: Marionette.xcarchive
           path: build/Marionette.xcarchive.zip
+          retention-days: 30
+          # Already compressed.
+          compression-level: 0
+
+      # zh-Hans fork: upload the unsigned .ipa alongside the archive.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marionette.ipa
+          path: build/Marionette.ipa
           retention-days: 30
           # Already compressed.
           compression-level: 0
