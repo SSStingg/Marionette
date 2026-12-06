@@ -67,3 +67,15 @@ Xcode 工程由 `project.yml` 生成，未入库；修改该文件或添加、�
 Copyright © 2026 Turing Software, LLC.
 
 Marionette 整体遵循 [GNU 通用公共许可证第 3 版或更新版本](LICENSE)，因为它链接了 LibVNCClient（GPL-2.0 或更新版本）。不含 GPL 代码的源码，包括 `Packages/` 下除 `SwiftVNCClient` 之外的所有软件包，遵循 [Apache 许可证 2.0](LICENSE-APACHE)。每个源文件都在 SPDX 头中注明其许可证。第三方作品列于 [NOTICE](NOTICE)。
+
+## 汉化维护（本 fork）
+
+本仓库是上游 TuringSoftware/Marionette 的 fork，附加简体中文汉化。汉化内容：各 target 的 `Localizable.xcstrings` 与 `App/Marionette/Resources/InfoPlist.xcstrings` 中的 `zh-Hans` 本地化，以及本文件（README 的中文译文）。
+
+上游更新时同步只需三步：
+
+1. `git remote add upstream https://github.com/TuringSoftware/Marionette.git`（只需一次），然后 `git fetch upstream && git merge upstream/main`
+2. 用 Xcode 打开工程并构建一次，再运行 `Scripts/sync-string-catalogs.py`，在 `.xcstrings` 里找到新增的待翻译条目（没有 `zh-Hans` 的），逐条补上中文；README 有改动时同步更新本文件
+3. 提交并推送到 GitHub 与 Forgejo
+
+注意：不要改动上游的英文原文（源码字符串与 `en` 值），只补 `zh-Hans`；新字符串的英文值就是 key 本身。
