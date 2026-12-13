@@ -65,6 +65,8 @@
         }
       }
     },
+    "%@, Codec %@" : {},
+    "%@, Decode Time %@" : {},
     "%@, Invalid" : {
       "localizations" : {
         "en" : {
@@ -81,6 +83,7 @@
         }
       }
     },
+    "%@, Jitter %@" : {},
     "%@, let go to copy" : {
       "localizations" : {
         "en" : {
@@ -97,6 +100,10 @@
         }
       }
     },
+    "%@, Longest Frame Gap %@" : {},
+    "%@, Packet Loss %@" : {},
+    "%@, Resolution %lld × %lld" : {},
+    "%@, Round Trip %@" : {},
     "%lld Items" : {
       "localizations" : {
         "en" : {
@@ -705,6 +712,7 @@
         }
       }
     },
+    "Codec" : {},
     "Command" : {
       "localizations" : {
         "en" : {
@@ -721,6 +729,7 @@
         }
       }
     },
+    "Compact, %@, %@" : {},
     "Computers" : {
       "localizations" : {
         "en" : {
@@ -1089,6 +1098,7 @@
         }
       }
     },
+    "Decode Time" : {},
     "Default Input" : {
       "localizations" : {
         "en" : {
@@ -1553,6 +1563,7 @@
         }
       }
     },
+    "Expanded, %@, %@" : {},
     "External Display" : {
       "localizations" : {
         "en" : {
@@ -2177,6 +2188,7 @@
         }
       }
     },
+    "Jitter" : {},
     "Keep Editing" : {
       "localizations" : {
         "en" : {
@@ -2657,6 +2669,7 @@
         }
       }
     },
+    "Longest Frame Gap" : {},
     "Mac" : {
       "localizations" : {
         "en" : {
@@ -3377,6 +3390,7 @@
         }
       }
     },
+    "Packet Loss" : {},
     "Page Down" : {
       "localizations" : {
         "en" : {
@@ -3553,6 +3567,7 @@
         }
       }
     },
+    "Performance Overlay" : {},
     "pg dn" : {
       "localizations" : {
         "en" : {
@@ -3889,6 +3904,7 @@
         }
       }
     },
+    "Resolution" : {},
     "Restore Purchase" : {
       "localizations" : {
         "en" : {
@@ -3937,6 +3953,7 @@
         }
       }
     },
+    "Round Trip" : {},
     "Same as Address" : {
       "localizations" : {
         "en" : {
