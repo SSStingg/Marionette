@@ -11,17 +11,21 @@ import Foundation
 /// The viewer connects here as if this were the Mac and logs in with type 30, which this side can
 /// read; the proxy then logs in to the Mac with the same name and password. Everything after the
 /// logins is passed through: in clear up to the switch to the record layer, then decrypted from
-/// one side, written down, and encrypted again for the other. Media travels directly between the
-/// Mac and the viewer, which share this machine's address.
+/// one side, written down, and encrypted again for the other. The Mac sends High Performance media to
+/// this machine's address, so only a viewer on this machine gets it.
 ///
 /// Output, in `--output` (a directory): `viewer-to-mac.bin` and `mac-to-viewer.bin`, the plaintext
 /// of each direction end to end, and `log.txt`, which says when each chunk arrived and where it
 /// starts in its file.
 func runProxy(_ arguments: Arguments) throws {
-    let listenPort = UInt16(arguments.option("listen") ?? "55900") ?? 55900
+    let address = arguments.option("address") ?? "127.0.0.1"
+    let port = UInt16(arguments.option("port") ?? arguments.option("listen") ?? "55900") ?? 55900
     let root = URL(fileURLWithPath: arguments.option("output") ?? "proxy-capture")
-    let listener = try Socket.listen(port: listenPort)
-    print("waiting for viewers on 127.0.0.1:\(listenPort); captures go to \(root.path)")
+    let listener = try Socket.listen(address: address, port: port)
+    if !address.hasPrefix("127.") {
+        print("warning: anyone who can reach \(address) can try to sign in to the Mac through this proxy")
+    }
+    print("waiting for viewers on \(address):\(port); captures go to \(root.path)")
     // Screen Sharing.app drops its first connection while it asks about a login it cannot verify,
     // then connects again; every connection gets a folder of its own.
     var number = 0
@@ -317,18 +321,18 @@ final class Socket: @unchecked Sendable {
         setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    static func listen(port: UInt16) throws -> Socket {
-        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
-        var on: Int32 = 1
-        setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
+    static func listen(address host: String, port: UInt16) throws -> Socket {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else { throw Failure("--address takes an IPv4 address, not \(host)") }
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        var on: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
-        guard bound == 0, Darwin.listen(descriptor, 1) == 0 else { throw Failure("cannot listen on \(port): \(String(cString: strerror(errno)))") }
+        guard bound == 0, Darwin.listen(descriptor, 1) == 0 else { throw Failure("cannot listen on \(host):\(port): \(String(cString: strerror(errno)))") }
         return Socket(descriptor: descriptor)
     }
 

@@ -1001,16 +1001,17 @@ A viewer that answers the Mac's `003.889` with `003.008` (LibVNCClient does) get
 
 ## Tools
 
-`marionettectl proxy <mac> --output DIR [--listen 55900]` stands in for the Mac on 127.0.0.1. Screen
-Sharing.app logs in to it with type 30, which the proxy can read; the proxy logs in to the Mac with
-SRP under the same name and password, then relays everything, decrypting each direction with its own
-keys, re-encrypting for the other side and rewrapping `0x10` input events. Each connection gets
-`DIR/NN/` with `viewer-to-mac.bin` and `mac-to-viewer.bin` (plaintext, end to end) and `log.txt`
-(when each piece arrived). Open `vnc://user:password@127.0.0.1:55900`; Screen Sharing warns that it
-cannot verify the server, drops that first connection and connects again after Continue.
+`marionettectl proxy <mac> --output DIR [--address 127.0.0.1] [--port 55900]` stands in for the Mac.
+Screen Sharing.app logs in to it with type 30, which the proxy can read; the proxy logs in to the
+Mac with SRP under the same name and password, then relays everything, decrypting each direction
+with its own keys, re-encrypting for the other side and rewrapping `0x10` input events. Each
+connection gets `DIR/NN/` with `viewer-to-mac.bin` and `mac-to-viewer.bin` (plaintext, end to end)
+and `log.txt` (when each piece arrived). Open `vnc://user:password@127.0.0.1:55900`; Screen Sharing
+warns that it cannot verify the server, drops that first connection and connects again after
+Continue.
 
-- High Performance media flows directly between the Mac and the viewer, so the proxy sees only the
-  control channel.
+- High Performance media does not pass through the proxy, which sees only the control channel. The Mac
+  sends it to the address the proxy connected from, so a viewer on another machine gets none.
 - The clear phase must be passed on byte for byte as it arrives: holding back a tail stalled session
   select, whose offer ends in zeros like the start of the rekey header.
 - A session-select answer has its credential block re-encrypted for the Mac's login.

@@ -240,7 +240,8 @@ swift run --package-path Tools/marionettectl marionettectl proxy <mac> --output 
 
 `proxy` stands in for the Mac on `127.0.0.1:55900` and records, in plaintext, what Apple's Screen
 Sharing.app and the Mac say to each other: open `vnc://<user>:<password>@127.0.0.1:55900` and click
-Continue when Screen Sharing warns that it cannot verify the server.
+Continue when Screen Sharing warns that it cannot verify the server. `--address` and `--port` have it
+listen elsewhere, for a viewer on another machine; that viewer gets no High Performance pictures.
 
 `session --script` plays input such as `"key:cmd+space; text:Terminal; key:return; wait:1500"`. Every
 step, including file drags, gestures and raw messages, is listed above `runInputScript` in
