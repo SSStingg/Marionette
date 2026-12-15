@@ -84,8 +84,8 @@ struct ControlStrip: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: vertical ? .infinity : nil, alignment: alignment(collapsed: collapsed, vertical: vertical))
-        .padding(.leading, sidePadding(.leading, vertical: vertical))
-        .padding(.trailing, sidePadding(.trailing, vertical: vertical))
+        .padding(.leading, sidePadding(.leading, vertical: vertical, collapsed: collapsed))
+        .padding(.trailing, sidePadding(.trailing, vertical: vertical, collapsed: collapsed))
         .padding(.bottom, bottom)
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: collapsed)
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: vertical)
@@ -104,11 +104,14 @@ struct ControlStrip: View {
 
     /// As a column, the strip is centred in the side strip the system reserves for its bar. Across
     /// the screen in full screen, that reserve holds no bar, so the strip centres on the whole width.
-    private func sidePadding(_ side: HorizontalEdge, vertical: Bool) -> CGFloat {
+    private func sidePadding(_ side: HorizontalEdge, vertical: Bool, collapsed: Bool) -> CGFloat {
         var inset = side == .leading ? leadingInset : trailingInset
         if vertical, side == barEdge { return max((inset - 44) / 2, 10) }
         if side == barEdge, session.uiState.showsFullScreen { inset = 0 }
         if side == .leading { return max(12 + inset, vertical ? 0 : foldClearance + 8) }
+        // Folded, the capsule hugs the trailing edge with just a small gap: the safe-area
+        // inset (wide in landscape) would leave it floating far in from the edge.
+        if collapsed, !vertical { return 8 }
         return 12 + inset
     }
 
