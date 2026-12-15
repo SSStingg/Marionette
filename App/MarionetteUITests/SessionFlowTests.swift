@@ -280,7 +280,8 @@ final class SessionFlowTests: XCTestCase {
 
         app.buttons["collapse-controls"].tap()
         let handle = app.buttons["expand-controls"].waitToExist()
-        XCTAssertTrue(app.buttons["input-panel"].waitForNonExistence(timeout: 5))
+        // The keyboard stays on the folded capsule, above the expand chevron.
+        XCTAssertTrue(app.buttons["input-panel"].waitToExist().isHittable)
         XCTAssertGreaterThan(handle.frame.midX, app.remoteDisplay.frame.midX, "the handle sits at the side of the screen")
 
         let gone = NSPredicate(format: "exists == false OR isHittable == false")

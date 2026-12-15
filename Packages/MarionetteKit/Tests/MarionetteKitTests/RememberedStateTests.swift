@@ -12,13 +12,13 @@ import Testing
     @Test func performanceOverlayRemembersVisibilityAndPosition() throws {
         let fixture = try Fixture()
         let model = fixture.makeModel()
-        #expect(model.showsPerformance)
+        #expect(!model.showsPerformance)
         #expect(model.performancePosition == .topRight)
-        model.setShowsPerformance(false)
+        model.setShowsPerformance(true)
         let position = PerformancePosition(x: 0.21, y: 0.67)
         model.movePerformanceOverlay(to: position)
         let next = fixture.makeModel()
-        #expect(!next.showsPerformance)
+        #expect(next.showsPerformance)
         #expect(next.performancePosition == position)
     }
 

@@ -149,7 +149,7 @@ public struct SessionPreferences: Sendable, Hashable {
     public var isAudioMuted = false
     /// High Performance displays are HDR where the screen showing them can show it.
     public var isHDREnabled = true
-    public var showsPerformance = true
+    public var showsPerformance = false
     public var performancePosition = PerformancePosition.topRight
     /// Content follows the fingers (the default on Apple devices) rather than the scroll bar.
     public var naturalScrolling = true
@@ -204,7 +204,7 @@ public struct SessionPreferences: Sendable, Hashable {
         default: zoomMode = .fit
         }
         isAudioMuted = defaults.bool(forKey: Self.audioMutedKey)
-        showsPerformance = defaults.object(forKey: Self.performanceKey) as? Bool ?? true
+        showsPerformance = defaults.object(forKey: Self.performanceKey) as? Bool ?? false
         if let point = defaults.array(forKey: Self.positionKey) as? [Double], point.count == 2 {
             performancePosition = PerformancePosition(x: point[0], y: point[1])
         }

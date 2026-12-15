@@ -74,7 +74,13 @@ struct ControlStrip: View {
                 }
                 // Faded means removed: a merely transparent view stops taking taps once shown again.
                 // With VoiceOver it stays, since the touch that brings it back cannot be found by ear.
-                if !collapsed || ui.isControlsHandleVisible || voiceOverEnabled { foldButton(collapsed: collapsed, vertical: vertical) }
+                if !collapsed || ui.isControlsHandleVisible || voiceOverEnabled {
+                    if vertical {
+                        foldButton(collapsed: collapsed, vertical: vertical)
+                    } else {
+                        foldCapsule(collapsed: collapsed)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: vertical ? .infinity : nil, alignment: alignment(collapsed: collapsed, vertical: vertical))
@@ -125,12 +131,45 @@ struct ControlStrip: View {
         .accessibilityIdentifier(collapsed ? "expand-controls" : "collapse-controls")
     }
 
+    /// The trailing handle as a vertical capsule: the keyboard on top, a smaller chevron below
+    /// it that folds the controls away to the left (or brings them back). The keyboard is the
+    /// most-used control, so it stays reachable while the strip is folded instead of hiding
+    /// inside it. It shares the fold handle's idle fade.
+    private func foldCapsule(collapsed: Bool) -> some View {
+        let symbol = collapsed ? "chevron.backward" : "chevron.forward"
+        return VStack(spacing: 2) {
+            inputPanelButton
+            Capsule()
+                .fill(.white.opacity(0.25))
+                .frame(width: 20, height: 1)
+                .accessibilityHidden(true)
+            Button {
+                session.setControlsCollapsed(!collapsed)
+            } label: {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 32)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(collapsed ? "Show Controls" : "Hide Controls")
+            .accessibilityShowsLargeContentViewer { Label(collapsed ? "Show Controls" : "Hide Controls", systemImage: symbol) }
+            .accessibilityIdentifier(collapsed ? "expand-controls" : "collapse-controls")
+        }
+        .padding(.vertical, 4)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffectID("fold", in: glass)
+    }
+
     private func controls(vertical: Bool, compact: Bool) -> some View {
         let ui = session.uiState
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
         return layout {
             inputModeButton
-            inputPanelButton
+            // Horizontally the keyboard lives on the fold capsule at the trailing end, so the
+            // strip itself does not repeat it. The vertical column has no capsule, so it stays.
+            if vertical { inputPanelButton }
             if session.acceptsInput {
                 SessionPasteControl(session: session, tipArrowEdge: vertical ? (barEdge == .leading ? .leading : .trailing) : .bottom)
             }

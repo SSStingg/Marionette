@@ -65,8 +65,38 @@
         }
       }
     },
-    "%@, Codec %@" : {},
-    "%@, Decode Time %@" : {},
+    "%@, Codec %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Codec %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，编码 %@"
+          }
+        }
+      }
+    },
+    "%@, Decode Time %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Decode Time %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，解码时间 %@"
+          }
+        }
+      }
+    },
     "%@, Invalid" : {
       "localizations" : {
         "en" : {
@@ -83,7 +113,22 @@
         }
       }
     },
-    "%@, Jitter %@" : {},
+    "%@, Jitter %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Jitter %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，抖动 %@"
+          }
+        }
+      }
+    },
     "%@, let go to copy" : {
       "localizations" : {
         "en" : {
@@ -100,10 +145,70 @@
         }
       }
     },
-    "%@, Longest Frame Gap %@" : {},
-    "%@, Packet Loss %@" : {},
-    "%@, Resolution %lld × %lld" : {},
-    "%@, Round Trip %@" : {},
+    "%@, Longest Frame Gap %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Longest Frame Gap %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，最长帧间隔 %@"
+          }
+        }
+      }
+    },
+    "%@, Packet Loss %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Packet Loss %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，丢包 %@"
+          }
+        }
+      }
+    },
+    "%@, Resolution %lld × %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Resolution %lld × %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，分辨率 %lld × %lld"
+          }
+        }
+      }
+    },
+    "%@, Round Trip %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Round Trip %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，往返延迟 %@"
+          }
+        }
+      }
+    },
     "%lld Items" : {
       "localizations" : {
         "en" : {
@@ -712,7 +817,22 @@
         }
       }
     },
-    "Codec" : {},
+    "Codec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编码"
+          }
+        }
+      }
+    },
     "Command" : {
       "localizations" : {
         "en" : {
@@ -729,7 +849,22 @@
         }
       }
     },
-    "Compact, %@, %@" : {},
+    "Compact, %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact, %@, %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧凑，%@，%@"
+          }
+        }
+      }
+    },
     "Computers" : {
       "localizations" : {
         "en" : {
@@ -1098,7 +1233,22 @@
         }
       }
     },
-    "Decode Time" : {},
+    "Decode Time" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decode Time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解码时间"
+          }
+        }
+      }
+    },
     "Default Input" : {
       "localizations" : {
         "en" : {
@@ -1563,7 +1713,22 @@
         }
       }
     },
-    "Expanded, %@, %@" : {},
+    "Expanded, %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded, %@, %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开，%@，%@"
+          }
+        }
+      }
+    },
     "External Display" : {
       "localizations" : {
         "en" : {
@@ -2188,7 +2353,22 @@
         }
       }
     },
-    "Jitter" : {},
+    "Jitter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jitter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抖动"
+          }
+        }
+      }
+    },
     "Keep Editing" : {
       "localizations" : {
         "en" : {
@@ -2669,7 +2849,22 @@
         }
       }
     },
-    "Longest Frame Gap" : {},
+    "Longest Frame Gap" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longest Frame Gap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最长帧间隔"
+          }
+        }
+      }
+    },
     "Mac" : {
       "localizations" : {
         "en" : {
@@ -3390,7 +3585,22 @@
         }
       }
     },
-    "Packet Loss" : {},
+    "Packet Loss" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Packet Loss"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢包"
+          }
+        }
+      }
+    },
     "Page Down" : {
       "localizations" : {
         "en" : {
@@ -3567,7 +3777,22 @@
         }
       }
     },
-    "Performance Overlay" : {},
+    "Performance Overlay" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Performance Overlay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "性能浮层"
+          }
+        }
+      }
+    },
     "pg dn" : {
       "localizations" : {
         "en" : {
@@ -3904,7 +4129,22 @@
         }
       }
     },
-    "Resolution" : {},
+    "Resolution" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分辨率"
+          }
+        }
+      }
+    },
     "Restore Purchase" : {
       "localizations" : {
         "en" : {
@@ -3953,7 +4193,22 @@
         }
       }
     },
-    "Round Trip" : {},
+    "Round Trip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Round Trip"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往返延迟"
+          }
+        }
+      }
+    },
     "Same as Address" : {
       "localizations" : {
         "en" : {
