@@ -51,7 +51,9 @@ struct ControlStrip: View {
         let vertical = isVertical
         // In full screen there is no home indicator to keep clear of.
         let rest = ui.showsFullScreen ? 10 : bottomInset + 4
-        let bottom = max(ui.bottomObstruction + 8, rest)
+        // Folded, the capsule sits higher, clear of the remote Dock along the bottom.
+        let foldedRest = collapsed && !vertical && ui.bottomObstruction == 0 ? max(rest, 76) : rest
+        let bottom = max(ui.bottomObstruction + 8, foldedRest)
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         GlassEffectContainer(spacing: 10) {
             layout {
