@@ -154,6 +154,10 @@ final class SessionFlowTests: XCTestCase {
 
         app.buttons["computer-Studio Mac"].waitToExist().tap()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
+        // HDR is off by default; turned on in the More menu, the fitted display becomes HDR.
+        app.buttons["more-menu"].waitToExist().tap()
+        app.descendants(matching: .any)["high-dynamic-range"].waitToExist().tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
         // HDR follows the screen's report once the session is up, a display change later; the
         // menu shows what was true when it opened, so it is opened again until the row comes.
         for _ in 0..<5 {

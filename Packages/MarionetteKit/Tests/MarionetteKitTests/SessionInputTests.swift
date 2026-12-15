@@ -276,6 +276,7 @@ import Testing
         let model = try await fixture.connectedModel()
         let session = fixture.backend.sessions[0]
         #expect(model.features.touch == TouchInput(maximumContacts: 5))
+        model.setInputMode(.touch)
         #expect(model.uiState.inputMode == .touch)
         Self.touch(model, 1, .began, 100, 100)
         Self.touch(model, 2, .began, 120, 100)

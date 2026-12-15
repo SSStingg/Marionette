@@ -131,7 +131,7 @@ public enum DisplayEdge: String, Sendable, Hashable, Codable, CaseIterable {
 /// The parts of the session interface that survive between sessions: each is left the way the user
 /// last had it, in whichever session that was.
 public struct SessionPreferences: Sendable, Hashable {
-    public var inputMode: InputMode = .touch
+    public var inputMode: InputMode = .trackpad
     public var inputPanel: InputPanel = .hidden
     /// What the keyboard control shows when pressed with nothing showing, until another is chosen
     /// from its menu (Settings). Never ``InputPanel/hidden``.
@@ -147,8 +147,10 @@ public struct SessionPreferences: Sendable, Hashable {
     /// Scale to Fit or Actual Size; a free zoom is not kept (it belongs to one desktop's size).
     public var zoomMode: ViewportModel.ZoomMode = .fit
     public var isAudioMuted = false
-    /// High Performance displays are HDR where the screen showing them can show it.
-    public var isHDREnabled = true
+    /// High Performance displays are HDR where the screen showing them can show it. Off by
+    /// default: a Mac desktop is SDR content, and shown as HDR its white lands at reference
+    /// white, far dimmer than the screen around it.
+    public var isHDREnabled = false
     public var showsPerformance = false
     public var performancePosition = PerformancePosition.topRight
     /// Content follows the fingers (the default on Apple devices) rather than the scroll bar.

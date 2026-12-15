@@ -37,7 +37,7 @@ import Testing
     @Test func externalOnlyMovesThePictureAndForcesTrackpadMode() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad)
         model.externalScreenChanged(monitor, preferredMode: .externalOnly)
         #expect(model.externalDisplayMode == .externalOnly)
         #expect(model.externalDisplay?.id == model.selectedDisplay?.id)
@@ -56,10 +56,10 @@ import Testing
         // Unplugged: back to the device, with the input mode the user had, which was never saved over.
         model.externalScreenDisconnected()
         #expect(model.externalDisplayMode == .mirror)
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad)
         #expect(model.availableExternalDisplayModes.isEmpty)
         model.disconnect()
-        #expect(SessionPreferences(defaults: fixture.defaults).inputMode == .touch)
+        #expect(SessionPreferences(defaults: fixture.defaults).inputMode == .trackpad)
     }
 
     @Test func closingDuringExternalOnlySavesTheUsersInputMode() async throws {
@@ -67,7 +67,7 @@ import Testing
         let model = try await fixture.connectedModel()
         model.externalScreenChanged(monitor, preferredMode: .externalOnly)
         model.disconnect()
-        #expect(SessionPreferences(defaults: fixture.defaults).inputMode == .touch)
+        #expect(SessionPreferences(defaults: fixture.defaults).inputMode == .trackpad)
     }
 
     @Test func dualShowsTheOtherDisplayAndFollowsTheDevicesChoice() async throws {
@@ -81,7 +81,7 @@ import Testing
         let displays = model.layout.displays
         #expect(model.selectedDisplay?.id == displays[0].id)
         #expect(model.externalDisplay?.id == displays[1].id)
-        #expect(model.uiState.inputMode == .touch, "each screen has its own picture; touch still works")
+        #expect(model.uiState.inputMode == .trackpad)
         try await waitUntil { model.externalRenderer.hasFrame }
 
         model.selectDisplay(displays[1].id)
@@ -113,7 +113,7 @@ import Testing
         model.externalScreenChanged(monitor, preferredMode: .mirror, mirrorsPicture: true)
         #expect(model.externalDisplayMode == .mirror)
         #expect(model.externalDisplay?.id == model.selectedDisplay?.id)
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad)
         model.disconnect()
     }
 
@@ -247,14 +247,16 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
-        #expect(model.isHDREnabled, "on by default")
+        #expect(!model.isHDREnabled, "off by default")
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
         try await waitUntil { model.phase == .connected }
         #expect(model.offersHDR)
-        #expect(model.selectedDisplay?.isHDR == true)
+        #expect(model.selectedDisplay?.isHDR == false)
 
+        model.setHDREnabled(true)
+        try await waitUntil(timeout: .seconds(10)) { model.selectedDisplay?.isHDR == true }
         model.setHDREnabled(false)
         try await waitUntil(timeout: .seconds(10)) { model.selectedDisplay?.isHDR == false }
         model.disconnect()
@@ -278,7 +280,7 @@ import Testing
     @Test func highDynamicRangeNeedsAScreenThatShowsIt() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
-        #expect(model.isHDREnabled)
+        #expect(!model.isHDREnabled, "off by default")
         #expect(!model.canShowHDR)
         model.externalScreenChanged(ExternalScreen(size: monitor.size, scale: monitor.scale, showsHDR: true), preferredMode: .externalOnly)
         #expect(model.canShowHDR)

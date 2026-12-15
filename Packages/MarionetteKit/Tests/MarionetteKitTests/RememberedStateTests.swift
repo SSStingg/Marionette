@@ -90,7 +90,7 @@ import Testing
         #expect(model.uiState.deckSurface == nil)
         #expect(!model.uiState.isFullScreen)
         #expect(!model.uiState.areControlsCollapsed)
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad)
     }
 
     @Test func theKeyboardControlShowsAndHidesTheOnScreenInput() throws {
