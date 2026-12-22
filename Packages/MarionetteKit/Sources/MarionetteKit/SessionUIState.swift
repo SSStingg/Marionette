@@ -152,6 +152,9 @@ public struct SessionPreferences: Sendable, Hashable {
     /// white, far dimmer than the screen around it.
     public var isHDREnabled = false
     public var showsPerformance = false
+    /// Leaving the app during a session takes the remote screen along in Picture in Picture,
+    /// keeping the session connected behind the floating window. On unless turned off.
+    public var isPictureInPictureEnabled = true
     public var performancePosition = PerformancePosition.topRight
     /// Content follows the fingers (the default on Apple devices) rather than the scroll bar.
     public var naturalScrolling = true
@@ -180,6 +183,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let audioMutedKey = "session.audioMuted"
     private static let hdrKey = "session.hdr"
     private static let performanceKey = "session.performance"
+    private static let pictureInPictureKey = "session.pictureInPicture"
     private static let positionKey = "session.performancePosition"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
 
@@ -207,6 +211,9 @@ public struct SessionPreferences: Sendable, Hashable {
         }
         isAudioMuted = defaults.bool(forKey: Self.audioMutedKey)
         showsPerformance = defaults.object(forKey: Self.performanceKey) as? Bool ?? false
+        if defaults.object(forKey: Self.pictureInPictureKey) != nil {
+            isPictureInPictureEnabled = defaults.bool(forKey: Self.pictureInPictureKey)
+        }
         if let point = defaults.array(forKey: Self.positionKey) as? [Double], point.count == 2 {
             performancePosition = PerformancePosition(x: point[0], y: point[1])
         }
@@ -233,6 +240,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(isAudioMuted, forKey: Self.audioMutedKey)
         defaults.set(isHDREnabled, forKey: Self.hdrKey)
         defaults.set(showsPerformance, forKey: Self.performanceKey)
+        defaults.set(isPictureInPictureEnabled, forKey: Self.pictureInPictureKey)
         defaults.set([Double(performancePosition.x), Double(performancePosition.y)], forKey: Self.positionKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
     }

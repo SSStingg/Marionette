@@ -3777,6 +3777,38 @@
         }
       }
     },
+    "Picture in Picture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture in Picture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画中画"
+          }
+        }
+      }
+    },
+    "Leaving the app during a session keeps it connected in a floating window." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leaving the app during a session keeps it connected in a floating window."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话中离开应用时，在悬浮小窗里保持连接。"
+          }
+        }
+      }
+    },
     "Performance Overlay" : {
       "localizations" : {
         "en" : {

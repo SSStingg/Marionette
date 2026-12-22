@@ -64,9 +64,15 @@ struct SettingsView: View {
                 } header: {
                     Text("Clipboard Sharing")
                 }
-                Section("Display") {
+                Section {
                     Toggle("Performance Overlay", isOn: $preferences.showsPerformance)
                         .accessibilityIdentifier("performance-overlay-setting")
+                    Toggle("Picture in Picture", isOn: $preferences.isPictureInPictureEnabled)
+                        .accessibilityIdentifier("picture-in-picture-setting")
+                } header: {
+                    Text("Display")
+                } footer: {
+                    Text("Leaving the app during a session keeps it connected in a floating window.")
                 }
                 Section("About") {
                     LabeledContent("Version", value: version)
@@ -94,7 +100,11 @@ struct SettingsView: View {
                 stored.secondaryDisplayEdge = new.secondaryDisplayEdge
                 stored.clipboardMode = new.clipboardMode
                 stored.showsPerformance = new.showsPerformance
+                stored.isPictureInPictureEnabled = new.isPictureInPictureEnabled
                 stored.save(to: environment.defaults)
+                for session in environment.sessions.sessions {
+                    session.setPictureInPictureEnabled(new.isPictureInPictureEnabled)
+                }
             }
         }
     }

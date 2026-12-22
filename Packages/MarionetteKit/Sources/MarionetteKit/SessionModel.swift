@@ -81,6 +81,13 @@ public final class SessionModel: Identifiable {
     /// show it. On unless the user turned it off; kept across sessions.
     public private(set) var isHDREnabled: Bool
     public private(set) var showsPerformance: Bool
+    /// Leaving the app takes the remote screen along in Picture in Picture (see
+    /// ``SessionPreferences/isPictureInPictureEnabled``), read when the session opened and
+    /// whenever Settings changes it.
+    public private(set) var isPictureInPictureEnabled: Bool
+    /// The Picture in Picture window is up: the session stays connected behind it, drawing
+    /// only into that window, for as long as it stays up.
+    public private(set) var isPictureInPictureActive = false
     public private(set) var performancePosition: PerformancePosition
     public private(set) var performanceHistory = PerformanceHistory()
 
@@ -89,6 +96,33 @@ public final class SessionModel: Identifiable {
         var preferences = SessionPreferences(defaults: dependencies.defaults)
         preferences.showsPerformance = visible
         preferences.save(to: dependencies.defaults)
+    }
+
+    /// Settings changed whether leaving the app takes the screen along in Picture in Picture.
+    public func setPictureInPictureEnabled(_ enabled: Bool) {
+        isPictureInPictureEnabled = enabled
+    }
+
+    /// The Picture in Picture window came up or went away. Going away while the app is in the
+    /// background ends the session, as putting the app away without the window would have.
+    public func pictureInPictureChanged(isUp: Bool) {
+        isPictureInPictureActive = isUp
+        if isUp {
+            // The window is up behind another app: the session runs on for
+            // it, undoing the suspend that entering the background asked for.
+            if isInBackground, let session {
+                setSuspended(false, session)
+            }
+        } else if isInBackground {
+            Task { await backgroundTimeExpired() }
+        }
+    }
+
+    /// Frames of the shown display for the Picture in Picture window, or `nil` while no
+    /// session is connected. A fresh mailbox each call; dropping it unsubscribes.
+    public func pictureInPictureFrames() -> FrameMailbox? {
+        guard let session, let display = selectedDisplay else { return nil }
+        return session.frames(for: display.id)
     }
 
     public func movePerformanceOverlay(to position: PerformancePosition) {
@@ -276,6 +310,7 @@ public final class SessionModel: Identifiable {
         isAudioMuted = dependencies.mutesAudio || preferences.isAudioMuted
         isHDREnabled = preferences.isHDREnabled
         showsPerformance = preferences.showsPerformance
+        isPictureInPictureEnabled = preferences.isPictureInPictureEnabled
         performancePosition = preferences.performancePosition
         uiState = SessionUIState(preferences: preferences)
         lastShownPanel = preferences.inputPanel == .hidden ? preferences.defaultInputPanel : preferences.inputPanel
@@ -551,8 +586,9 @@ public final class SessionModel: Identifiable {
         if session.info.isEncrypted, dependencies.repository?.record(id: computer.id) != nil {
             try? dependencies.secrets.setSecret("1", for: .encryptedBefore(for: computer), protection: computer.passwordProtection.withoutUserPresence)
         }
-        if isInBackground {
+        if isInBackground, !isPictureInPictureActive {
             // Reconnected while the app is away: nothing may draw or play until it is back.
+            // Behind the Picture in Picture window it draws into that window instead.
             setSuspended(true, session)
         }
         phase = .connected
@@ -795,9 +831,10 @@ public final class SessionModel: Identifiable {
         phase = .reconnecting(attempt: next)
         attempt += 1
         let token = attempt
-        if isInBackground {
+        if isInBackground, !isPictureInPictureActive {
             // Attempts made while the app is suspended fail for that reason alone, and would use
-            // up the attempts before the user is back.
+            // up the attempts before the user is back. Behind the Picture in Picture window the
+            // app is running, so it dials again at once and the window shows the reconnect.
             heldReconnect = attemptsUsed
             return
         }
@@ -813,7 +850,7 @@ public final class SessionModel: Identifiable {
             try? await clock.sleep(for: delay)
             guard let self, self.attempt == token, !Task.isCancelled else { return }
             self.connectTask = nil
-            if self.isInBackground {
+            if self.isInBackground, !self.isPictureInPictureActive {
                 self.heldReconnect = attemptsUsed
             } else {
                 self.beginConnecting(reconnectAttempt: next)
@@ -931,7 +968,12 @@ public final class SessionModel: Identifiable {
         externalRenderer.suspendDrawing()
         clipboard.setActive(false)
         guard let session else { return }
-        setSuspended(true, session)
+        // Suspended as always; if the Picture in Picture window comes up,
+        // ``pictureInPictureChanged(isUp:)`` resumes the session for it. If
+        // it never does, the grace period ends the session cleanly.
+        if !isPictureInPictureActive {
+            setSuspended(true, session)
+        }
     }
 
     private func setSuspended(_ suspended: Bool, _ session: any RemoteSession) {
@@ -969,7 +1011,7 @@ public final class SessionModel: Identifiable {
     /// otherwise hold the virtual display and the High Performance seat, or wait on a connection
     /// iOS soon reclaims anyway (rootshell: 38 of 40 unexpected disconnects were that).
     public func backgroundTimeExpired() async {
-        guard isInBackground else { return }
+        guard isInBackground, !isPictureInPictureActive else { return }
         if let session {
             releaseAllInput(notifyingRemote: false)
             tearDownSession()

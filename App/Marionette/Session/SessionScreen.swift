@@ -17,6 +17,7 @@ struct SessionScreen: View {
     @Environment(\.launchOptions) private var launchOptions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var haptics = GestureHaptics()
+    @State private var pictureInPicture: PictureInPicture?
 
     private var showsRemoteDisplay: Bool { session.phase.showsRemoteDisplay }
 
@@ -59,6 +60,13 @@ struct SessionScreen: View {
         .background {
             WindowModeProbe(override: launchOptions.isWindowedOverride) { session.setWindowed($0) }
         }
+        .background {
+            // Behind the remote screen, where the system takes the floating
+            // window from when the app is left.
+            if let pictureInPicture {
+                PictureInPictureLayer(pictureInPicture: pictureInPicture)
+            }
+        }
 
         .sheet(item: pendingPrompt) { pending in
             PromptSheet(pending: pending, broker: session.prompts, computerName: session.title)
@@ -79,6 +87,16 @@ struct SessionScreen: View {
         .onAppear {
             session.onFeedback = { [haptics] in haptics.play($0) }
             ExternalDisplayController.shared.sessionAppeared(session)
+            if pictureInPicture == nil {
+                pictureInPicture = PictureInPicture(session: session)
+            }
+            updatePictureInPicture()
+        }
+        .onChange(of: session.phase) { _, _ in updatePictureInPicture() }
+        .onChange(of: session.isPictureInPictureEnabled) { _, _ in updatePictureInPicture() }
+        .onChange(of: session.layout) { _, _ in
+            // The shown display may have changed; the window follows it.
+            pictureInPicture?.restartFeed()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -88,6 +106,12 @@ struct SessionScreen: View {
             session.captureThumbnail()
             ExternalDisplayController.shared.sessionDisappeared(session)
         }
+    }
+
+    private func updatePictureInPicture() {
+        pictureInPicture?.update(
+            isEnabled: session.isPictureInPictureEnabled,
+            isConnected: session.phase.showsRemoteDisplay)
     }
 
     private var spokenStatus: String {
