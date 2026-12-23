@@ -52,6 +52,23 @@ mode, and works with any VNC server as a fallback.
 - **Resilience.** Falls back from High Performance to Standard on a poor network and reconnects after
   interruptions.
 
+## This fork
+
+This fork is maintained by SSStingg and adds the following on top of upstream:
+
+- **Simplified Chinese localisation.** Complete `zh-Hans` translation. It follows the system
+  language automatically, and can be switched manually per app in iOS Settings.
+- **Picture in Picture.** Switching to another app automatically shrinks the session into a small
+  floating window and keeps the connection alive. Tap the window to return to full screen; closing
+  the small window disconnects. On by default, can be turned off in settings.
+- **IPv6 cellular fix** (upstream PR #17): sessions over IPv6-only cellular networks with NAT64 no
+  longer lose their UDP media path and fall back to Standard mode.
+- **Input method fixes** for Chinese keyboards during a session.
+- **Performance overlay**, off by default.
+- **External keyboard capsule** for modifier keys.
+- **Mouse / trackpad mode by default.**
+- **HDR off by default.**
+
 ## Building
 
 Needs a Mac with Xcode 27.1 or later (with the iOS platform) and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
