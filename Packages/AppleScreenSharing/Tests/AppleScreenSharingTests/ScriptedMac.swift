@@ -71,6 +71,9 @@ actor PipeHalf {
 /// One end of an in-memory connection. `chunkLimit` caps how much a read returns, to show the
 /// reader every way a stream can be split.
 final class PipeStream: ByteStream {
+    /// Unmetered, whatever network this Mac is on: a stream that cannot tell leaves it to the
+    /// device's own network, and a metered one gets displays of other sizes.
+    let isMetered: Bool? = false
     private let incoming: PipeHalf
     private let outgoing: PipeHalf
     private let chunkLimit: Int
