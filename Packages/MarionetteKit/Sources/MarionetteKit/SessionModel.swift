@@ -176,7 +176,7 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored private var deckTouches = DeckTouchRecognizer()
     @ObservationIgnored private var heldButtons: PointerButtons = []
     /// The settings read when the session opened (scroll direction, pointer speed, display zoom).
-    @ObservationIgnored private let inputPreferences: SessionPreferences
+    @ObservationIgnored private var inputPreferences: SessionPreferences
     /// Mouse, trackpad and Pencil: an absolute pointer with its own set of held buttons.
     @ObservationIgnored private var pointerInterpreter = PointerInterpreter()
     /// Every key currently held, on screen or on a hardware keyboard.
@@ -218,6 +218,7 @@ public final class SessionModel: Identifiable {
     /// A running tally of what has been sent, for accessibility and tests.
     @ObservationIgnored public private(set) var inputTally = InputTally()
     @ObservationIgnored private var stageSafeArea = ViewInsets.zero
+    @ObservationIgnored private var stageCameras: [ViewRect] = []
     @ObservationIgnored private var controlsCollapsedBeforeDocking: Bool?
     /// The panel shown before folding like a laptop; it comes back on unfolding, whatever the lower
     /// pane held meanwhile.
@@ -1242,13 +1243,31 @@ public final class SessionModel: Identifiable {
         // the bars and the home indicator are laid over it (glass, as bars over content are), so that
         // entering or leaving full screen changes neither the picture nor the size the remote display
         // is asked to be. A camera covers it for good, and is left out of it if Settings says so.
-        // Read each time: Settings opens in the library, with the session still there behind it.
-        let avoidsCamera = SessionPreferences(defaults: dependencies.defaults).avoidsCamera
-        viewport.safeAreaInsets = avoidsCamera ? .clearing(cameras, in: viewport.viewSize) : .zero
+        stageCameras = cameras
+        viewport.safeAreaInsets = inputPreferences.avoidsCamera ? .clearing(cameras, in: viewport.viewSize) : .zero
         viewport.deviceScale = deviceScale
         if viewport != uiState.viewport {
             uiState.viewport = viewport
             pushGeometry()
+            paneChanged()
+        }
+    }
+
+    /// Settings opens in the library, with the session still there behind it: what says how large its
+    /// display is and where it goes applies at once.
+    public func displaySettingsChanged() {
+        let settings = SessionPreferences(defaults: dependencies.defaults)
+        if settings.avoidsCamera != inputPreferences.avoidsCamera {
+            inputPreferences.avoidsCamera = settings.avoidsCamera
+            let viewport = uiState.viewport
+            stageLayoutChanged(
+                size: CGSize(width: viewport.viewSize.width, height: viewport.viewSize.height),
+                safeArea: stageSafeArea, cameras: stageCameras, deviceScale: viewport.deviceScale
+            )
+        }
+        if settings.displayZoom != inputPreferences.displayZoom {
+            inputPreferences.displayZoom = settings.displayZoom
+            sizer?.zoom = settings.displayZoom
             paneChanged()
         }
     }

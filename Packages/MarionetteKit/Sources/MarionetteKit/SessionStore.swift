@@ -51,6 +51,11 @@ public final class SessionStore {
         return session
     }
 
+    /// Settings were saved.
+    public func displaySettingsChanged() {
+        for session in sessions { session.displaySettingsChanged() }
+    }
+
     // MARK: App life cycle, for every open session
 
     /// Call synchronously from the system's notification: drawing stops before anything is suspended.

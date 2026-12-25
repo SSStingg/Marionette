@@ -131,6 +131,25 @@ import Testing
         model.disconnect()
     }
 
+    @Test func displaySettingsApplyToAnOpenSession() async throws {
+        var fixture = try Fixture()
+        fixture.computer.display = .fitToDevice
+        let model = fixture.makeModel()
+        let camera = ViewRect(x: 1316, y: 400, width: 40, height: 130)
+        model.stageLayoutChanged(size: CGSize(width: 1376, height: 1032), safeArea: .zero, cameras: [camera], deviceScale: 2)
+        model.start()
+        try await waitUntil { model.phase == .connected && !model.layout.displays.isEmpty }
+        var preferences = SessionPreferences(defaults: fixture.defaults)
+        preferences.avoidsCamera = true
+        preferences.displayZoom = .largerText
+        preferences.save(to: fixture.defaults)
+        model.displaySettingsChanged()
+        await model.waitUntilPaneIsSizedFor(answered: true)
+        #expect(model.selectedDisplay?.pixelSize == PixelSize(width: 1976, height: 1548))
+        #expect(model.uiState.viewport.contentFrame.width <= 1316)
+        model.disconnect()
+    }
+
     /// The size asked for while connecting is the one asked for once the Mac has given its limits.
     @Test func aPhoneHeldUprightGetsItsLargerTextDisplayAtTheFirstRequest() async throws {
         var fixture = try Fixture()

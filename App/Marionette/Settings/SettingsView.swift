@@ -114,6 +114,7 @@ struct SettingsView: View {
                 stored.avoidsCamera = new.avoidsCamera
                 stored.displayZoom = new.displayZoom
                 stored.save(to: environment.defaults)
+                environment.sessions.displaySettingsChanged()
             }
         }
     }
