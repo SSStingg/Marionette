@@ -6,7 +6,7 @@ import RemoteDesktopInteraction
 import Testing
 
 private func plain() -> GestureConfiguration {
-    var configuration = GestureConfiguration()
+    var configuration = GestureConfiguration.testing
     configuration.pointerAcceleration = false
     return configuration
 }
@@ -56,13 +56,13 @@ private func plain() -> GestureConfiguration {
     }
 
     @Test func fastFingersTravelFurther() {
-        var slow = Rig(TrackpadInterpreter())
+        var slow = Rig(TrackpadInterpreter(configuration: .testing))
         slow.down(100, 100, at: 0)
         slow.move(110, 100, at: 0.1)      // 100 pt/s: no acceleration
         slow.move(120, 100, at: 0.2)
         #expect(slow.context.pointer.x == 440)
 
-        var fast = Rig(TrackpadInterpreter())
+        var fast = Rig(TrackpadInterpreter(configuration: .testing))
         fast.down(100, 100, at: 0)
         fast.move(110, 100, at: 0.1)
         fast.move(150, 100, at: 0.116)    // 2500 pt/s: tripled
@@ -104,7 +104,7 @@ private func plain() -> GestureConfiguration {
     }
 
     @Test func withoutATargetNothingMoves() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         rig.context.target = nil
         rig.down(100, 100, at: 0)
         rig.move(150, 100, at: 0.1)
@@ -116,7 +116,7 @@ private func plain() -> GestureConfiguration {
 
 @Suite struct TrackpadClickTests {
     @Test func tapClicksAtTheCursor() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         rig.down(30, 280, at: 0)
         let effects = rig.up(30, 280, at: 0.1)
         #expect(effects.pointers == [pointer(400, 300), pointer(400, 300, .primary), pointer(400, 300)])
@@ -158,7 +158,7 @@ private func plain() -> GestureConfiguration {
     }
 
     @Test func doubleTapClicksTwiceInPlace() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         rig.down(100, 100, at: 0)
         rig.up(100, 100, at: 0.08)
         rig.down(180, 40, at: 0.2)                      // anywhere on the surface
@@ -233,7 +233,7 @@ private func plain() -> GestureConfiguration {
     }
 
     @Test func longPressThenLiftIsASecondaryClickAtTheCursor() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         rig.down(100, 100, at: 0)
         #expect(rig.interpreter.nextDeadline == 0.45)
         #expect(rig.advance(to: 0.45) == [.feedback(.longPress)])
@@ -304,7 +304,7 @@ private func plain() -> GestureConfiguration {
     }
 
     @Test func zoomAnchorAndConfigurationAreAdjustable() {
-        var interpreter = TrackpadInterpreter()
+        var interpreter = TrackpadInterpreter(configuration: .testing)
         #expect(interpreter.zoomAnchor == .touchCentroid)
         interpreter.zoomAnchor = .pointer
         interpreter.configuration.pointerSpeed = 2

@@ -27,6 +27,16 @@ func zoomedContext() -> InteractionContext {
     return context
 }
 
+extension GestureConfiguration {
+    /// The timelines of these tests are written for a hold of 0.45 s on either surface.
+    static var testing: GestureConfiguration {
+        var configuration = GestureConfiguration()
+        configuration.longPressDuration = 0.45
+        configuration.trackpadLongPressDuration = 0.45
+        return configuration
+    }
+}
+
 /// Drives an interpreter and keeps everything it emitted.
 struct Rig<Interpreter: GestureInterpreter> {
     var interpreter: Interpreter

@@ -7,7 +7,7 @@ import Testing
 
 @Suite struct TouchTapTests {
     @Test func tapClicksAtThePointImmediately() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         #expect(rig.down(100, 50, at: 0).isEmpty)
         let effects = rig.up(100, 50, at: 0.1)
         #expect(effects.pointers == [pointer(200, 100), pointer(200, 100, .primary), pointer(200, 100)])
@@ -20,7 +20,7 @@ import Testing
     }
 
     @Test func tapUsesWhereTheFingerLifted() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         #expect(rig.move(104, 53, at: 0.05).isEmpty)   // within slop: still a tap
         let effects = rig.up(104, 53, at: 0.1)
@@ -28,14 +28,14 @@ import Testing
     }
 
     @Test func aSlowPressShortOfLongPressIsStillAClick() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         #expect(rig.advance(to: 0.4).isEmpty)
         #expect(rig.up(100, 50, at: 0.44).pointers.map(\.buttons) == [[], .primary, []])
     }
 
     @Test func doubleTapLandsOnTheFirstTapsExactPixel() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.up(100, 50, at: 0.08)
         rig.down(106, 53, at: 0.2)
@@ -51,13 +51,13 @@ import Testing
     }
 
     @Test func tapsTooFarApartInTimeOrSpaceAreSeparateClicks() {
-        var late = Rig(TouchInterpreter())
+        var late = Rig(TouchInterpreter(configuration: .testing))
         late.down(100, 50, at: 0)
         late.up(100, 50, at: 0.08)
         late.down(106, 53, at: 0.5)
         #expect(late.up(106, 53, at: 0.55).pointers.first == pointer(212, 106))
 
-        var far = Rig(TouchInterpreter())
+        var far = Rig(TouchInterpreter(configuration: .testing))
         far.down(100, 50, at: 0)
         far.up(100, 50, at: 0.08)
         far.down(130, 50, at: 0.2)
@@ -65,7 +65,7 @@ import Testing
     }
 
     @Test func eventsCarryTheTargetsDisplayAndGeneration() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.context.target = PointerTarget(display: DisplayID(4), pixelSize: PixelSize(width: 800, height: 600), layoutGeneration: 99)
         rig.down(10, 10, at: 0)
         let events = rig.up(10, 10, at: 0.05).pointers
@@ -76,7 +76,7 @@ import Testing
     @Test func tapOutsideTheDesktopClampsToItsEdge() {
         var context = fittedContext()
         context.viewport.viewSize = ViewSize(width: 400, height: 400)   // letterboxed: desktop at y 50...350
-        var rig = Rig(TouchInterpreter(), context)
+        var rig = Rig(TouchInterpreter(configuration: .testing), context)
         rig.down(390, 380, at: 0)
         #expect(rig.up(390, 380, at: 0.05).pointers.last == pointer(780, 599))
     }
@@ -84,7 +84,7 @@ import Testing
 
 @Suite struct TouchOneFingerDragTests {
     @Test func dragMovesThePointerWhenNothingCanPan() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         #expect(rig.move(105, 50, at: 0.02).isEmpty)
         let first = rig.move(130, 50, at: 0.05)
@@ -98,7 +98,7 @@ import Testing
     }
 
     @Test func dragPansWhenZoomed() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         rig.down(200, 150, at: 0)
         #expect(rig.move(208, 150, at: 0.02).isEmpty)
         let effects = rig.move(180, 150, at: 0.04)
@@ -112,7 +112,7 @@ import Testing
     }
 
     @Test func panStopsAtTheEdgeWithoutEffects() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         rig.down(100, 100, at: 0)
         rig.move(400, 100, at: 0.02)
         #expect(rig.context.viewport.origin.x == 0)
@@ -120,7 +120,7 @@ import Testing
     }
 
     @Test func aTapAfterADragIsNotADoubleTap() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.up(100, 50, at: 0.05)
         rig.down(100, 50, at: 0.1)
@@ -132,8 +132,26 @@ import Testing
 }
 
 @Suite struct TouchLongPressTests {
+    /// A finger that rests a moment before it moves neither clicks nor drags.
+    @Test func aHoldTakesLongerThanAPauseAndLongerStillOnATrackpad() {
+        var touch = Rig(TouchInterpreter())
+        touch.down(0, 100, 50, at: 1)
+        #expect(touch.interpreter.nextDeadline == 1.65)
+        var trackpad = Rig(TrackpadInterpreter())
+        trackpad.down(0, 100, 50, at: 1)
+        trackpad.move(0, 130, 50, at: 1.7)
+        trackpad.up(0, 130, 50, at: 1.8)
+        #expect(trackpad.log.pointers.allSatisfy { $0.buttons.isEmpty })
+        // Nor does one that rests and lifts, on a trackpad; on the picture it is a slow tap.
+        trackpad.down(0, 100, 50, at: 3)
+        trackpad.up(0, 100, 50, at: 3.6)
+        #expect(trackpad.log.pointers.allSatisfy { $0.buttons.isEmpty })
+        touch.up(0, 100, 50, at: 1.6)
+        #expect(touch.log.pointers.map(\.buttons).contains(.primary))
+    }
+
     @Test func longPressFiresAtItsDeadline() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 1)
         #expect(rig.interpreter.nextDeadline == 1.45)
         #expect(rig.advance(to: 1.44).isEmpty)
@@ -145,7 +163,7 @@ import Testing
     }
 
     @Test func longPressThenLiftIsASecondaryClick() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.45)
         #expect(rig.move(103, 52, at: 0.5).isEmpty)   // still within slop
@@ -157,7 +175,7 @@ import Testing
     }
 
     @Test func aLateTimerDoesNotChangeTheOutcome() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         // `advance` never ran; the lift's own timestamp proves the press was long.
         let effects = rig.up(100, 50, at: 0.7)
@@ -166,7 +184,7 @@ import Testing
     }
 
     @Test func movingBeforeTheDeadlineCancelsTheLongPress() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.move(150, 50, at: 0.2)
         #expect(rig.advance(to: 1).isEmpty)
@@ -177,7 +195,7 @@ import Testing
     }
 
     @Test func longPressThenMoveDragsFromThePressPoint() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         #expect(rig.move(104, 50, at: 0.55).isEmpty)
@@ -198,7 +216,7 @@ import Testing
     /// button going down. However long the finger rests after the long press, the press goes out
     /// with the first movement, never ahead of it.
     @Test func theButtonOfALongPressDragGoesDownWithTheFirstMovementHoweverLongTheFingerRested() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         #expect(rig.log.pointers.isEmpty)
@@ -211,7 +229,7 @@ import Testing
     }
 
     @Test func dragDoesNotPanTheViewportAwayFromEdges() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         let origin = rig.context.viewport.origin
         rig.down(200, 150, at: 0)
         rig.advance(to: 0.5)
@@ -223,7 +241,7 @@ import Testing
     }
 
     @Test func draggingNearAnEdgeAutoPansAndKeepsSendingThePointer() throws {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         rig.down(200, 150, at: 0)
         rig.advance(to: 0.5)
         rig.move(395, 150, at: 0.6)
@@ -256,7 +274,7 @@ import Testing
     }
 
     @Test func aLateAutoPanTickIsBounded() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         rig.context.viewport.pan(by: ViewVector(dx: 200, dy: 0))   // origin.x = 0, 400 points to go
         rig.down(200, 150, at: 0)
         rig.advance(to: 0.5)
@@ -267,7 +285,7 @@ import Testing
     }
 
     @Test func extraFingersDoNotDisturbADrag() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(0, 100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(0, 130, 50, at: 0.6)
@@ -281,7 +299,7 @@ import Testing
     }
 
     @Test func liftingTheDraggingFingerFirstReleasesAndWaitsForTheOther() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(0, 100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(0, 130, 50, at: 0.6)
@@ -301,7 +319,7 @@ import Testing
 
 @Suite struct TouchCancellationTests {
     @Test func cancelledTouchReleasesTheButton() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(130, 50, at: 0.6)
@@ -313,7 +331,7 @@ import Testing
     }
 
     @Test func cancelledTapDoesNotClick() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         #expect(rig.send([sample(0, .cancelled, 100, 50, 0.05)]).isEmpty)
         #expect(rig.interpreter.isIdle)
@@ -321,7 +339,7 @@ import Testing
     }
 
     @Test func cancelForgetsEveryFinger() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(130, 50, at: 0.6)
@@ -334,7 +352,7 @@ import Testing
     }
 
     @Test func samplesForUnknownFingersAreIgnored() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         #expect(rig.up(9, 10, 10, at: 0).isEmpty)
         #expect(rig.move(9, 10, 10, at: 0.1).isEmpty)
         #expect(rig.send([sample(9, .cancelled, 10, 10, 0.2)]).isEmpty)
@@ -343,7 +361,7 @@ import Testing
     }
 
     @Test func repeatedBeganIsTreatedAsMovement() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.down(100, 50, at: 0.01)
         #expect(rig.up(100, 50, at: 0.1).pointers.count == 3)
@@ -355,7 +373,7 @@ import Testing
     @Test func nothingIsSentButViewportGesturesStillWork() {
         var context = zoomedContext()
         context.target = nil
-        var rig = Rig(TouchInterpreter(), context)
+        var rig = Rig(TouchInterpreter(configuration: .testing), context)
         rig.down(100, 50, at: 0)
         rig.up(100, 50, at: 0.05)                 // tap
         rig.down(100, 50, at: 1)
@@ -378,7 +396,7 @@ import Testing
     }
 
     @Test func losingTheTargetMidDragReleasesTheButton() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(130, 50, at: 0.6)
@@ -394,7 +412,7 @@ import Testing
     }
 
     @Test func aChangedLayoutMidDragReleasesOnTheNewTarget() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(100, 50, at: 0)
         rig.advance(to: 0.5)
         rig.move(390, 290, at: 0.6)

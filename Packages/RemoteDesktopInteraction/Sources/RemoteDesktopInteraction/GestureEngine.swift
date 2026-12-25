@@ -218,10 +218,14 @@ struct GestureEngine: Sendable, Hashable {
         return out
     }
 
+    private var longPressDuration: Double {
+        style == .touch ? configuration.longPressDuration : configuration.trackpadLongPressDuration
+    }
+
     var nextDeadline: Double? {
         var deadline: Double?
         if case .pending(let finger) = state {
-            deadline = finger.startTime + configuration.longPressDuration
+            deadline = finger.startTime + longPressDuration
         }
         if case .dragging(let drag) = state, drag.autoPans {
             deadline = min(deadline ?? .infinity, drag.lastTick + Self.tickInterval)
@@ -482,7 +486,8 @@ struct GestureEngine: Sendable, Hashable {
 
     private mutating func tap(_ finger: Finger, time: Double, _ context: inout InteractionContext, _ out: inout [InteractionEffect]) {
         firePendingSecondaryClick(&context, &out)
-        guard context.target != nil else {
+        let wasResting = style == .trackpad && time - finger.startTime > configuration.maximumTrackpadTapDuration
+        guard context.target != nil, !wasResting else {
             lastTap = nil
             return
         }
@@ -555,7 +560,7 @@ struct GestureEngine: Sendable, Hashable {
     private mutating func recogniseLongPress(at time: Double, _ context: inout InteractionContext, _ out: inout [InteractionEffect]) {
         // Written exactly as `nextDeadline` computes it, so advancing to the deadline always fires.
         guard case .pending(let finger) = state,
-              time >= finger.startTime + configuration.longPressDuration
+              time >= finger.startTime + longPressDuration
         else { return }
         lastTap = nil
         state = .longPressed(finger)

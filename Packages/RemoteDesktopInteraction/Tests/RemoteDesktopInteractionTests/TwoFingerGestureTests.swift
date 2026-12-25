@@ -44,7 +44,7 @@ private func twoUp<I: GestureInterpreter>(
 
 @Suite struct TwoFingerTapTests {
     @Test func touchModeClicksSecondaryAtTheMidpoint() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         let effects = twoUp(&rig, at: 0.1)
         #expect(effects.pointers == [pointer(240, 200), pointer(240, 200, .secondary), pointer(240, 200)])
@@ -54,7 +54,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func trackpadModeClicksSecondaryAtTheCursor() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         let effects = twoUp(&rig, at: 0.1)
         #expect(effects.pointers == [pointer(400, 300), pointer(400, 300, .secondary), pointer(400, 300)])
@@ -62,7 +62,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func fingersMayLandAndLiftSlightlyApart() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.down(0, 100, 100, at: 0)
         rig.down(1, 140, 100, at: 0.04)
         #expect(rig.interpreter.nextDeadline == nil)   // no long-press with two fingers
@@ -74,17 +74,17 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func restingTwoFingersIsNotATap() {
-        var slow = Rig(TouchInterpreter())
+        var slow = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&slow, at: 0)
         #expect(twoUp(&slow, at: 0.5).isEmpty)
         #expect(slow.interpreter.isIdle)
 
-        var straggler = Rig(TouchInterpreter())
+        var straggler = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&straggler, at: 0)
         straggler.up(0, 100, 100, at: 0.1)
         #expect(straggler.up(1, 140, 100, at: 0.6).isEmpty)
 
-        var wanderer = Rig(TouchInterpreter())
+        var wanderer = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&wanderer, at: 0)
         wanderer.up(0, 100, 100, at: 0.1)
         wanderer.move(1, 170, 100, at: 0.15)
@@ -93,7 +93,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aThirdFingerSpoilsTheTap() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         rig.up(0, 100, 100, at: 0.05)
         rig.down(2, 200, 200, at: 0.06)
@@ -106,7 +106,7 @@ private func twoUp<I: GestureInterpreter>(
 
 @Suite struct TwoFingerScrollTests {
     @Test func latchesAfterTheCentroidTravelsAndReportsPhases() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         #expect(twoMove(&rig, dy: 5, at: 0.016).isEmpty)          // below the 8-point threshold
 
@@ -137,13 +137,13 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func naturalScrollingMovesContentWithTheFingers() {
-        var natural = Rig(TouchInterpreter())
+        var natural = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&natural, at: 0)
         twoMove(&natural, dx: 10, dy: 20, at: 0.02)
         // Fingers went down and right: content moves down and right, which Core calls positive.
         #expect(natural.log.scrolls[0].deltaY == 40 && natural.log.scrolls[0].deltaX == 20)
 
-        var configuration = GestureConfiguration()
+        var configuration = GestureConfiguration.testing
         configuration.naturalScrolling = false
         configuration.scrollSpeed = 0.5
         var classic = Rig(TouchInterpreter(configuration: configuration))
@@ -153,7 +153,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func deltasAreInRemotePixelsAtTheCurrentZoom() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())   // 1 view point per remote pixel
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())   // 1 view point per remote pixel
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
         #expect(rig.log.scrolls[0].deltaY == 20)
@@ -161,7 +161,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aLatchedScrollNeverZooms() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         let viewport = rig.context.viewport
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
@@ -175,7 +175,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aFastScrollWithFingersInLineIsNotMistakenForAPinch() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         // One finger above the other, both flicked 30 points down in a single event.
         rig.send([sample(0, .began, 100, 100, 0), sample(1, .began, 100, 180, 0)])
         rig.send([sample(0, .moved, 100, 130, 0.016), sample(1, .moved, 100, 210, 0.016)])
@@ -184,7 +184,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func trackpadModeScrollsAtTheCursorWithoutMovingIt() {
-        var rig = Rig(TrackpadInterpreter())
+        var rig = Rig(TrackpadInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
         twoUp(&rig, dy: 20, at: 0.4)
@@ -195,7 +195,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func heldModifiersRideAlong() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.context.modifiers = [.leftCommand, .leftShift]
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
@@ -205,7 +205,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aThirdFingerIsIgnored() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
         #expect(rig.down(2, 300, 250, at: 0.03).isEmpty)
@@ -217,7 +217,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func oneFingerLiftingEndsTheScrollAndTheOtherIsInert() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&rig, at: 0)
         twoMove(&rig, dy: 20, at: 0.02)
         #expect(rig.up(0, 100, 120, at: 0.4).scrolls.map(\.phase) == [.ended])
@@ -227,13 +227,13 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func cancellingEndsTheScrollAsCancelled() {
-        var viaCancel = Rig(TouchInterpreter())
+        var viaCancel = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&viaCancel, at: 0)
         twoMove(&viaCancel, dy: 20, at: 0.02)
         #expect(viaCancel.cancel().scrolls.map(\.phase) == [.cancelled])
         #expect(viaCancel.interpreter.isIdle)
 
-        var viaTouch = Rig(TouchInterpreter())
+        var viaTouch = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&viaTouch, at: 0)
         twoMove(&viaTouch, dy: 20, at: 0.02)
         let effects = viaTouch.send([sample(0, .cancelled, 100, 120, 0.03), sample(1, .cancelled, 140, 120, 0.03)])
@@ -243,7 +243,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func scrollStartsLateWhenTheTargetArrivesMidGesture() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.context.target = nil
         twoDown(&rig, at: 0)
         #expect(twoMove(&rig, dy: 20, at: 0.02).isEmpty)
@@ -258,7 +258,7 @@ private func twoUp<I: GestureInterpreter>(
 
 @Suite struct TwoFingerZoomTests {
     @Test func latchesAfterTheSpacingChangesAndZoomsAroundTheFingers() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.send([sample(0, .began, 150, 150, 0), sample(1, .began, 250, 150, 0)])
         // 10 points of spread: not yet.
         #expect(rig.send([sample(0, .moved, 145, 150, 0.01), sample(1, .moved, 255, 150, 0.01)]).isEmpty)
@@ -280,7 +280,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aLatchedZoomPansButNeverScrolls() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.send([sample(0, .began, 150, 150, 0), sample(1, .began, 250, 150, 0)])
         rig.send([sample(0, .moved, 100, 150, 0.02), sample(1, .moved, 300, 150, 0.02)])   // scale 1.0
         #expect(approximately(rig.context.viewport.scale, 1))
@@ -297,7 +297,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aScrollThatDriftsApartAFewPointsStaysAScroll() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.send([sample(0, .began, 150, 150, 0), sample(1, .began, 200, 150, 0)])
         for step in 1...5 {
             let y = 150 - Double(step) * 8
@@ -309,7 +309,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func endingNearFitSettlesToFit() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.send([sample(0, .began, 150, 150, 0), sample(1, .began, 250, 150, 0)])
         rig.send([sample(0, .moved, 140, 150, 0.02), sample(1, .moved, 260, 150, 0.02)])
         #expect(rig.context.viewport.mode == .free)
@@ -322,7 +322,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func pinchingInStopsAtTheMinimum() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         rig.send([sample(0, .began, 100, 150, 0), sample(1, .began, 300, 150, 0)])
         rig.send([sample(0, .moved, 180, 150, 0.02), sample(1, .moved, 220, 150, 0.02)])
         #expect(rig.context.viewport.scale == 0.5)
@@ -331,7 +331,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aPanStartedWithOneFingerBecomesAPinchWhenASecondLands() {
-        var rig = Rig(TouchInterpreter(), zoomedContext())
+        var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
         rig.down(0, 100, 150, at: 0)
         rig.move(0, 130, 150, at: 0.02)          // panning
         rig.down(1, 230, 150, at: 0.04)
@@ -342,7 +342,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func trackpadSurfaceZoomsAroundTheCursor() {
-        var rig = Rig(TrackpadInterpreter(zoomAnchor: .pointer))
+        var rig = Rig(TrackpadInterpreter(configuration: .testing, zoomAnchor: .pointer))
         rig.context.pointer = PixelPoint(x: 600, y: 200)
         let cursor = rig.context.viewport.viewPoint(for: rig.context.pointer)
         rig.send([sample(0, .began, 50, 50, 0), sample(1, .began, 150, 50, 0)])
@@ -359,7 +359,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func trackpadOnTheDisplayZoomsAroundTheFingers() {
-        var rig = Rig(TrackpadInterpreter(zoomAnchor: .touchCentroid))
+        var rig = Rig(TrackpadInterpreter(configuration: .testing, zoomAnchor: .touchCentroid))
         let under = rig.context.viewport.remotePoint(for: ViewPoint(x: 100, y: 50))
         rig.send([sample(0, .began, 50, 50, 0), sample(1, .began, 150, 50, 0)])
         rig.send([sample(0, .moved, 0, 50, 0.02), sample(1, .moved, 200, 50, 0.02)])
@@ -383,7 +383,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aFlickCoastsAndDecays() throws {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         let lift = flick(&rig)
         let tail = rig.log.scrolls.suffix(2)
         #expect(tail.map(\.phase) == [.ended, .none])
@@ -412,7 +412,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func aNewTouchStopsTheCoast() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         let lift = flick(&rig)
         rig.advance(to: lift + 0.05)
         let effects = rig.down(0, 200, 200, at: lift + 0.1)
@@ -426,25 +426,25 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func cancelStopsTheCoast() {
-        var rig = Rig(TouchInterpreter())
+        var rig = Rig(TouchInterpreter(configuration: .testing))
         _ = flick(&rig)
         #expect(rig.cancel().scrolls.map(\.momentumPhase) == [.cancelled])
         #expect(rig.interpreter.isIdle)
     }
 
     @Test func noCoastWhenDisabledSlowOrPaused() {
-        var configuration = GestureConfiguration()
+        var configuration = GestureConfiguration.testing
         configuration.momentum = false
         var disabled = Rig(TouchInterpreter(configuration: configuration))
         _ = flick(&disabled)
         #expect(disabled.interpreter.isIdle)
         #expect(disabled.log.scrolls.last?.phase == .ended)
 
-        var paused = Rig(TouchInterpreter())
+        var paused = Rig(TouchInterpreter(configuration: .testing))
         _ = flick(&paused, liftDelay: 0.4)   // the fingers rested before lifting
         #expect(paused.interpreter.isIdle)
 
-        var slow = Rig(TouchInterpreter())
+        var slow = Rig(TouchInterpreter(configuration: .testing))
         twoDown(&slow, at: 0)
         for step in 1...5 {
             twoMove(&slow, dy: Double(step) * 3, at: Double(step) * 0.05)   // 60 pt/s
@@ -455,7 +455,7 @@ private func twoUp<I: GestureInterpreter>(
     }
 
     @Test func coastingWorksInTrackpadModeToo() {
-        var rig = Rig(TrackpadInterpreter(zoomAnchor: .pointer))
+        var rig = Rig(TrackpadInterpreter(configuration: .testing, zoomAnchor: .pointer))
         _ = flick(&rig)
         rig.runTimers(until: 30)
         #expect(rig.log.scrolls.last?.momentumPhase == .ended)

@@ -196,7 +196,7 @@ private struct Fuzzer<Interpreter: GestureInterpreter> {
 @Suite struct GestureFuzzTests {
     @Test(arguments: 1...40)
     func touchInterpreterNeverLeavesAnythingStuck(seed: Int) {
-        var fuzzer = Fuzzer(interpreter: TouchInterpreter(), context: seed.isMultiple(of: 2) ? fittedContext() : zoomedContext(), generator: SplitMix64(seed: UInt64(seed)))
+        var fuzzer = Fuzzer(interpreter: TouchInterpreter(configuration: .testing), context: seed.isMultiple(of: 2) ? fittedContext() : zoomedContext(), generator: SplitMix64(seed: UInt64(seed)))
         for index in 0..<400 { fuzzer.step(index) }
         fuzzer.finish()
         #expect(fuzzer.events > 0)
@@ -206,7 +206,7 @@ private struct Fuzzer<Interpreter: GestureInterpreter> {
     func trackpadInterpreterNeverLeavesAnythingStuck(seed: Int) {
         let anchor: TrackpadInterpreter.ZoomAnchor = seed.isMultiple(of: 3) ? .pointer : .touchCentroid
         var fuzzer = Fuzzer(
-            interpreter: TrackpadInterpreter(zoomAnchor: anchor),
+            interpreter: TrackpadInterpreter(configuration: .testing, zoomAnchor: anchor),
             context: seed.isMultiple(of: 2) ? fittedContext() : zoomedContext(),
             generator: SplitMix64(seed: UInt64(seed) &+ 1000)
         )
@@ -217,7 +217,7 @@ private struct Fuzzer<Interpreter: GestureInterpreter> {
 
     @Test(arguments: 1...40)
     func aForwardingTrackpadNeverLeavesAnythingStuck(seed: Int) {
-        var configuration = GestureConfiguration()
+        var configuration = GestureConfiguration.testing
         configuration.forwardsGestures = true
         var fuzzer = Fuzzer(
             interpreter: TrackpadInterpreter(configuration: configuration, zoomAnchor: .pointer),
@@ -245,7 +245,7 @@ private struct Fuzzer<Interpreter: GestureInterpreter> {
 
     @Test func theSameInputAlwaysProducesTheSameOutput() {
         func run() -> ([InteractionEffect], InteractionContext) {
-            var rig = Rig(TouchInterpreter(), zoomedContext())
+            var rig = Rig(TouchInterpreter(configuration: .testing), zoomedContext())
             var generator = SplitMix64(seed: 7)
             var time = 0.0
             for _ in 0..<300 {
