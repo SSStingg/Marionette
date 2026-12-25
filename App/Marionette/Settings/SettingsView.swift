@@ -84,6 +84,8 @@ struct SettingsView: View {
             .onChange(of: preferences) { _, new in
                 // Only the input settings are this screen's; the rest is written by sessions.
                 var stored = SessionPreferences(defaults: environment.defaults)
+                // The new default replaces whichever input was shown last.
+                if stored.defaultInputPanel != new.defaultInputPanel { stored.lastInputPanel = nil }
                 stored.defaultInputPanel = new.defaultInputPanel
                 stored.naturalScrolling = new.naturalScrolling
                 stored.pointerSpeed = new.pointerSpeed

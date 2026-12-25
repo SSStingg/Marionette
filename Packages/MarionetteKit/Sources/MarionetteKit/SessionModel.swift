@@ -220,9 +220,13 @@ public final class SessionModel: Identifiable {
     /// The panel shown before folding like a laptop; it comes back on unfolding, whatever the lower
     /// pane held meanwhile.
     @ObservationIgnored private var inputPanelBeforeDocking: InputPanel?
-    /// What the keyboard control brings back when pressed with nothing showing: the last panel shown
-    /// in this session, or the one chosen in Settings.
-    @ObservationIgnored private var lastShownPanel: InputPanel
+    /// What the keyboard control brings back when pressed with nothing showing: the last panel shown,
+    /// or the one chosen in Settings. Read each time: with several windows, either may have changed
+    /// since this session opened.
+    private var lastShownPanel: InputPanel {
+        let preferences = SessionPreferences(defaults: dependencies.defaults)
+        return preferences.lastInputPanel ?? preferences.defaultInputPanel
+    }
 
     /// The panel on screen, or with nothing showing, the one the keyboard control would bring up:
     /// what that control shows as its glyph. (It only changes together with ``SessionUIState/inputPanel``,
@@ -267,7 +271,6 @@ public final class SessionModel: Identifiable {
         isAudioMuted = dependencies.mutesAudio || preferences.isAudioMuted
         isHDREnabled = preferences.isHDREnabled
         uiState = SessionUIState(preferences: preferences)
-        lastShownPanel = preferences.inputPanel == .hidden ? preferences.defaultInputPanel : preferences.inputPanel
         inputPreferences = preferences
         let gestures = preferences.gestureConfiguration
         touchInterpreter = TouchInterpreter(configuration: gestures)
@@ -1057,7 +1060,8 @@ public final class SessionModel: Identifiable {
         setInputMode(uiState.inputMode == .touch ? .trackpad : .touch)
     }
 
-    /// What the keyboard control shows at the bottom of the screen. Kept for the next session.
+    /// What the keyboard control shows at the bottom of the screen. The next session starts with
+    /// nothing there; its keyboard control brings up the panel shown last.
     public func setInputPanel(_ panel: InputPanel) {
         guard panel != uiState.inputPanel else { return }
         // Folded like a laptop the lower pane holds the trackpad or the Mac keyboard, nothing else.
@@ -1069,9 +1073,9 @@ public final class SessionModel: Identifiable {
         }
         cancelGestures()
         uiState.inputPanel = panel
-        if panel != .hidden, !uiState.isDeckDocked { lastShownPanel = panel }
+        let isShown = panel != .hidden && !uiState.isDeckDocked
         if uiState.deckSurface == nil { setDeckOverlap(0) }
-        savePreferences(dockedInputPanel: uiState.isDeckDocked ? panel : nil)
+        savePreferences(shownInputPanel: isShown ? panel : nil, dockedInputPanel: uiState.isDeckDocked ? panel : nil)
     }
 
     /// The keyboard control was pressed: it shows the last panel shown (or the one chosen in
@@ -1104,7 +1108,7 @@ public final class SessionModel: Identifiable {
             inputPanelBeforeDocking = uiState.inputPanel
             // Read at each fold: the choice may have been made in another window since this one opened.
             let chosen = SessionPreferences(defaults: dependencies.defaults).dockedInputPanel
-            uiState.inputPanel = chosen ?? uiState.inputPanel.docked
+            uiState.inputPanel = chosen ?? panelForKeyboardControl.docked
         } else {
             if let before = controlsCollapsedBeforeDocking {
                 controlsCollapsedBeforeDocking = nil
@@ -2341,13 +2345,16 @@ public final class SessionModel: Identifiable {
         }
     }
 
-    /// - Parameter dockedInputPanel: A choice for the lower pane folded like a laptop made just now.
-    ///   Without one the stored choice is left as it is.
-    private func savePreferences(dockedInputPanel: InputPanel? = nil) {
+    /// - Parameters:
+    ///   - shownInputPanel: The panel brought up just now.
+    ///   - dockedInputPanel: A choice for the lower pane folded like a laptop made just now.
+    ///   Without them the stored choices are left as they are.
+    private func savePreferences(shownInputPanel: InputPanel? = nil, dockedInputPanel: InputPanel? = nil) {
         // Start from what is stored, so settings changed elsewhere while this session was open are kept.
         var preferences = SessionPreferences(defaults: dependencies.defaults)
         preferences.inputMode = inputModeBeforeExternal ?? uiState.inputMode
-        preferences.inputPanel = inputPanelBeforeDocking ?? uiState.inputPanel
+        // Written only by the session that chose it, so that another left open does not undo it.
+        if let shownInputPanel { preferences.lastInputPanel = shownInputPanel }
         if let dockedInputPanel { preferences.dockedInputPanel = dockedInputPanel }
         preferences.isFullScreen = uiState.isFullScreen
         // Docking folds the strip away by itself; what is kept is what the user chose.

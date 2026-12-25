@@ -218,8 +218,8 @@ final class SessionFlowTests: XCTestCase {
         let back = NSPredicate(format: "exists == true AND isHittable == true")
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: back, object: handle)], timeout: 5), .completed, "a touch should bring the handle back")
 
-        // Leave with the strip folded, in full screen, on the Mac keyboard: the next session
-        // starts the same way.
+        // Leave in full screen, with the Mac keyboard up: the next session is in full screen with
+        // nothing at the bottom, and the keyboard control brings the Mac keyboard up.
         handle.tap()
         app.buttons["more-menu"].waitToExist().tap()
         app.buttons["Disconnect"].waitToExist().tap()
@@ -227,8 +227,10 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-Studio Mac"].waitToExist().tap()
         app.remoteDisplay.waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
-        app.element("mac-keyboard").waitToExist()
         XCTAssertFalse(app.buttons["enter-full-screen"].exists, "still in full screen")
+        XCTAssertFalse(app.element("mac-keyboard").exists)
+        app.buttons["input-panel"].waitToExist().tap()
+        app.element("mac-keyboard").waitToExist()
         app.buttons["exit-full-screen"].waitToExist()
         app.exitFullScreen()
         app.buttons["close-session"].waitToExist()

@@ -132,7 +132,10 @@ public enum DisplayEdge: String, Sendable, Hashable, Codable, CaseIterable {
 /// last had it, in whichever session that was.
 public struct SessionPreferences: Sendable, Hashable {
     public var inputMode: InputMode = .touch
-    public var inputPanel: InputPanel = .hidden
+    /// The panel shown last, in whichever session that was: what the keyboard control brings up.
+    /// `nil` until one is shown, and again when ``defaultInputPanel`` is changed. A session starts
+    /// with nothing on screen whatever it is. Never ``InputPanel/hidden``.
+    public var lastInputPanel: InputPanel?
     /// What the keyboard control shows when pressed with nothing showing, until another is chosen
     /// from its menu (Settings). Never ``InputPanel/hidden``.
     public var defaultInputPanel: InputPanel = .systemKeyboard
@@ -179,7 +182,7 @@ public struct SessionPreferences: Sendable, Hashable {
 
     public init(defaults: UserDefaults) {
         if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
-        if let raw = defaults.string(forKey: Self.inputPanelKey), let panel = InputPanel(rawValue: raw) { inputPanel = panel }
+        if let raw = defaults.string(forKey: Self.inputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden { lastInputPanel = panel }
         if let raw = defaults.string(forKey: Self.defaultInputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden {
             defaultInputPanel = panel
         }
@@ -206,7 +209,7 @@ public struct SessionPreferences: Sendable, Hashable {
 
     public func save(to defaults: UserDefaults) {
         defaults.set(inputMode.rawValue, forKey: Self.inputModeKey)
-        defaults.set(inputPanel.rawValue, forKey: Self.inputPanelKey)
+        defaults.set(lastInputPanel?.rawValue, forKey: Self.inputPanelKey)
         defaults.set(defaultInputPanel.rawValue, forKey: Self.defaultInputPanelKey)
         defaults.set(dockedInputPanel?.rawValue, forKey: Self.dockedInputPanelKey)
         defaults.set(isFullScreen, forKey: Self.fullScreenKey)
@@ -255,7 +258,7 @@ public final class SessionUIState {
     public internal(set) var pointerDisplay: DisplayID?
     public internal(set) var inputMode: InputMode
     /// What the keyboard control last chose for the bottom of the screen.
-    public internal(set) var inputPanel: InputPanel
+    public internal(set) var inputPanel = InputPanel.hidden
     /// True while the layout has given the deck a pane of its own (a device folded like a laptop).
     /// Reported by the view layer; it is a fact about the device's pose, not a user choice.
     public internal(set) var isDeckDocked = false
@@ -290,7 +293,6 @@ public final class SessionUIState {
 
     init(preferences: SessionPreferences) {
         inputMode = preferences.inputMode
-        inputPanel = preferences.inputPanel
         isFullScreen = preferences.isFullScreen
         areControlsCollapsed = preferences.areControlsCollapsed
         accessoryPage = preferences.accessoryPage
