@@ -48,6 +48,9 @@ public struct KeyboardDocument: Sendable, Hashable {
     /// The selection; an empty one is the insertion point, which is always at the end.
     public var selection: Range<Int> { selected ?? count..<count }
 
+    /// What an input method is still composing.
+    public var markedText: String { marked }
+
     public var markedRange: Range<Int>? { marked.isEmpty ? nil : count - marked.utf16.count..<count }
 
     /// The text as the keyboard is shown it. The character before a space at the end is a comma:
@@ -89,7 +92,8 @@ public struct KeyboardDocument: Sendable, Hashable {
             marked.removeLast()
             return Edit()
         }
-        return replace(selection.isEmpty ? count - 1..<count : selection, with: "")
+        let deleted = typed.isEmpty ? 1 : typed.endTakenByDelete.utf16.count
+        return replace(selection.isEmpty ? count - deleted..<count : selection, with: "")
     }
 
     /// Puts `text` in place of `range`. Whatever follows the first character that changes is deleted
@@ -109,6 +113,18 @@ public struct KeyboardDocument: Sendable, Hashable {
         marked = ""
         selected = nil
         let range = clamped(range)
+        // A deletion that waited was not refilled if another follows it.
+        var edit = text.isEmpty && isDeletionWaiting ? takeEdit() : Edit()
+        // A keyboard that thinks again about the last word (Arabic and English) deletes it with the
+        // space before it, and types both anew. Where that is the end of the stand-in text it is a
+        // character of the remote text, which must not become a space.
+        let deleted = text.isEmpty ? self.text(in: range) : ""
+        let isRevision = range.upperBound == count && range.lowerBound >= standInCount - 1 && deleted.count > 1 && deleted.first == " "
+        if isRevision, range.lowerBound < standInCount {
+            standInCount -= 1
+            typed = " " + typed
+            sent = " " + sent
+        }
         let start = typedIndex(range.lowerBound)
         let end = max(typedIndex(range.upperBound, roundingUp: true), start)
         typed.replaceSubrange(start..<end, with: text)
@@ -116,17 +132,22 @@ public struct KeyboardDocument: Sendable, Hashable {
         // Delete, however long, and text put in its place is only added.
         if text.isEmpty, range.lowerBound < standInCount, !range.isEmpty {
             defer { sent = typed }
-            return Edit(deletions: sent.count + 1, insertion: typed)
+            edit.deletions += sent.deletePresses(downTo: 0).presses + 1
+            edit.insertion = typed
+            return edit
         }
-        return mayBeRefilled ? Edit() : takeEdit()
+        if mayBeRefilled || isRevision { return edit }
+        let latest = takeEdit()
+        return Edit(deletions: edit.deletions + latest.deletions, insertion: latest.insertion)
     }
 
     var isDeletionWaiting: Bool { typed != sent }
 
     /// What makes the text at the remote computer the text typed here.
     mutating func takeEdit() -> Edit {
-        let kept = zip(sent, typed).prefix { $0 == $1 }.count
-        let edit = Edit(deletions: sent.count - kept, insertion: String(typed.dropFirst(kept)))
+        let same = zip(sent.unicodeScalars, typed.unicodeScalars).prefix { $0 == $1 }.count
+        let (presses, kept) = sent.deletePresses(downTo: same)
+        let edit = Edit(deletions: presses, insertion: String(typed.unicodeScalars.dropFirst(kept)))
         if typed.count > Self.typedLimit {
             let latest = typed.suffix(Self.typedLimit)
             standInCount += typed.utf16.count - latest.utf16.count
@@ -150,20 +171,53 @@ public struct KeyboardDocument: Sendable, Hashable {
 
     private func clamped(_ range: Range<Int>) -> Range<Int> { range.clamped(to: 0..<count) }
 
-    /// The place in the typed text of a position in the document, at the edge of a whole character.
+    /// The place in the typed text of a position in the document, at the edge of what Delete takes.
     private func typedIndex(_ position: Int, roundingUp: Bool = false) -> String.Index {
         let offset = min(max(position - standInCount, 0), typed.utf16.count)
         let index = typed.utf16.index(typed.startIndex, offsetBy: offset)
-        let character = typed.rangeOfCharacter(containing: index)
+        let character = typed.rangeTakenByDelete(containing: index)
         return character.lowerBound == index || !roundingUp ? character.lowerBound : character.upperBound
     }
 }
 
 extension String {
-    /// The character that `index`, anywhere inside it, belongs to; empty at the end.
-    fileprivate func rangeOfCharacter(containing index: Index) -> Range<Index> {
+    /// What one press of Delete takes from the end, on a Mac: a character with all its accents, or
+    /// an emoji whole, but only the last mark in a script that types its marks one by one.
+    fileprivate var endTakenByDelete: String {
+        guard let last else { return "" }
+        return last.isTypedMarkByMark ? String(last.unicodeScalars.last!) : String(last)
+    }
+
+    /// The presses of Delete that leave at most `count` scalars, and how many are left then.
+    fileprivate func deletePresses(downTo count: Int) -> (presses: Int, left: Int) {
+        var text = self
+        var presses = 0
+        while text.unicodeScalars.count > count {
+            text.unicodeScalars.removeLast(text.endTakenByDelete.unicodeScalars.count)
+            presses += 1
+        }
+        return (presses, text.unicodeScalars.count)
+    }
+
+    /// The range that Delete takes at once and that `index` is anywhere inside; empty at the end.
+    fileprivate func rangeTakenByDelete(containing index: Index) -> Range<Index> {
         guard index < endIndex else { return endIndex..<endIndex }
         let start = indices.last { $0 <= index } ?? startIndex
-        return start..<self.index(after: start)
+        guard self[start].isTypedMarkByMark else { return start..<self.index(after: start) }
+        let scalar = unicodeScalars.indices.last { $0 <= index } ?? startIndex
+        return scalar..<unicodeScalars.index(after: scalar)
+    }
+}
+
+extension Character {
+    /// Whether it belongs to a script whose vowel signs and other marks have keys of their own, as
+    /// Hebrew, Arabic, Thai and the scripts of India do. A Mac's text views delete those one by one
+    /// (`NSTextView`, macOS 27).
+    fileprivate var isTypedMarkByMark: Bool {
+        switch unicodeScalars.first!.value {
+        case 0xA960...0xA97F: false // Hangul, between scripts that do
+        case 0x0590...0x109F, 0x1700...0x1CFF, 0xA800...0xABFF, 0x10A00...0x11FFF: true
+        default: false
+        }
     }
 }

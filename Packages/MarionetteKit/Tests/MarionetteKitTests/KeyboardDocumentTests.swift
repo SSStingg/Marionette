@@ -54,6 +54,34 @@ import Testing
         #expect(document.text(in: base..<document.count) == "hi a")
     }
 
+    /// Thai, Hindi, Arabic and Hebrew marks are keys of their own, and a Mac's Delete takes one at a time.
+    @Test(arguments: ["ที่", "कि", "نَ", "שָׁ"])
+    func aMarkIsTypedAndDeletedByItself(word: String) {
+        var document = KeyboardDocument()
+        for scalar in word.unicodeScalars { #expect(document.insert(String(scalar)) == Edit(insertion: String(scalar))) }
+        for _ in word.unicodeScalars { #expect(document.deleteBackward() == Edit(deletions: 1)) }
+        #expect(document.count == base)
+        _ = document.insert(word + " " + word)
+        let length = word.utf16.count
+        #expect(document.replace(document.count - length..<document.count, with: "") == Edit(deletions: word.unicodeScalars.count))
+    }
+
+    /// Everything else goes with all its accents at once.
+    @Test(arguments: ["e\u{301}", "한", "👩‍💻", "🇫🇷", "か\u{3099}"])
+    func otherCharactersAreDeletedWhole(character: String) {
+        var document = KeyboardDocument()
+        _ = document.insert("a" + character)
+        #expect(document.deleteBackward() == Edit(deletions: 1))
+        #expect(document.text(in: base..<document.count) == "a")
+    }
+
+    /// A Korean keyboard puts each syllable in place of the one before it.
+    @Test func aSyllableReplacesTheUnfinishedOne() {
+        var document = KeyboardDocument()
+        _ = document.insert("하")
+        #expect(document.replace(base..<base + 1, with: "한") == Edit(deletions: 1, insertion: "한"))
+    }
+
     @Test func aCompositionIsSentWhenItIsSettled() {
         var document = KeyboardDocument()
         #expect(document.setMarkedText("に") == Edit())
@@ -195,6 +223,73 @@ import Testing
         let key = try #require(session.receivedInput.compactMap(\.key).last { $0.key == .c && $0.phase == .down })
         #expect(key.modifiers.hasCommand)
         #expect(model.keyboardDocument == KeyboardDocument())
+        model.disconnect()
+    }
+
+    /// The key was pressed before the composition began.
+    @MainActor @Test func lettingGoOfAKeyLeavesACompositionAlone() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.keyDown(.leftArrow)
+        model.editWithKeyboard { $0.setMarkedText("に") }
+        #expect(model.composedText == "に")
+        model.keyUp(.leftArrow)
+        #expect(model.composedText == "に")
+        model.editWithKeyboard { $0.insert("二") }
+        #expect(model.composedText.isEmpty)
+        #expect(fixture.backend.sessions[0].receivedInput.last == .text("二"))
+        model.disconnect()
+    }
+
+    /// What the Arabic and English keyboard does for ب, ا and ب: it takes the first key for a "d", then
+    /// thinks again, and deletes the space before the word along with it.
+    @Test func aRevisedWordLeavesTheTextBeforeItAlone() {
+        var document = KeyboardDocument()
+        var remote = "Dear"
+        func apply(_ edit: Edit) {
+            remote.removeLast(edit.deletions)
+            remote += edit.insertion
+        }
+        func deleteLast(_ count: Int) {
+            document.select(document.count - count..<document.count)
+            apply(document.deleteBackward())
+        }
+        apply(document.insert("d"))
+        deleteLast(2)
+        apply(document.insert(" "))
+        #expect(remote == "Dear")
+        apply(document.insert("با"))
+        deleteLast(2)
+        apply(document.insert("ب"))
+        deleteLast(2)
+        apply(document.insert(" "))
+        apply(document.insert("باب"))
+        #expect(remote == "Dearباب")
+    }
+
+    /// While Delete is held, each word goes as the next one is taken.
+    @Test func wordsDeletedOneAfterAnotherDoNotWaitForEachOther() {
+        var document = KeyboardDocument()
+        _ = document.insert("one two three")
+        document.select(document.count - 6..<document.count)
+        #expect(document.deleteBackward() == Edit())
+        document.select(document.count - 4..<document.count)
+        #expect(document.deleteBackward() == Edit(deletions: 6))
+        #expect(document.deleteBackward() == Edit(deletions: 5))
+        #expect(document.text(in: base..<document.count) == "on")
+    }
+
+    /// Held long enough, Delete takes a word with the space before it, and nothing comes back.
+    @MainActor @Test func aWordDeletedWithTheSpaceBeforeItGoes() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.editWithKeyboard { $0.insert("word") }
+        model.editWithKeyboard {
+            $0.select($0.count - 5..<$0.count)
+            return $0.deleteBackward()
+        }
+        let session = fixture.backend.sessions[0]
+        try await waitUntil { session.receivedInput.compactMap(\.key).filter { $0.key == .deleteBackward && $0.phase == .down }.count == 5 }
         model.disconnect()
     }
 

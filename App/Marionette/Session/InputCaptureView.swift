@@ -460,7 +460,12 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
     var smartDashesType: UITextSmartDashesType = .no
     var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
     var inlinePredictionType: UITextInlinePredictionType = .no
-    var keyboardType: UIKeyboardType = .asciiCapable
+    var keyboardType: UIKeyboardType = .default
+
+    /// Under this name iOS remembers the keyboard last chosen here, apart from other apps: one for
+    /// commands, say, on a device used in Japanese.
+    override var textInputContextIdentifier: String? { "remote-display" }
+
     var returnKeyType: UIReturnKeyType = .default
 
     /// Whether the system's keyboard frame excludes the bar of Mac keys (iOS 27 floats the bar above

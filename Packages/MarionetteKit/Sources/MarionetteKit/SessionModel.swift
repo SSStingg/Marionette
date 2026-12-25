@@ -1900,7 +1900,14 @@ public final class SessionModel: Identifiable {
 
     /// What the system keyboard is editing. It starts over with any other input: a click or an arrow
     /// key moves the remote insertion point away from what was typed.
-    @ObservationIgnored public private(set) var keyboardDocument = KeyboardDocument()
+    @ObservationIgnored public private(set) var keyboardDocument = KeyboardDocument() {
+        didSet {
+            if composedText != keyboardDocument.markedText { composedText = keyboardDocument.markedText }
+        }
+    }
+    /// What an input method is composing on the system keyboard. The remote computer gets it when it
+    /// is settled, so until then it shows on this device only.
+    public private(set) var composedText = ""
     /// Called when ``keyboardDocument`` started over by itself: the keyboard has to be told.
     @ObservationIgnored public var onKeyboardDocumentReset: (() -> Void)?
     @ObservationIgnored private var isEditingWithKeyboard = false
@@ -2480,13 +2487,14 @@ extension SessionModel: FileDragHost {
 
 extension InputEvent {
     /// Whether the remote computer may type somewhere else after this: anything but a pointer that
-    /// moves with no button down, and scrolling.
+    /// moves with no button down, scrolling, and letting go of a key.
     fileprivate var mayMoveInsertionPoint: Bool {
         switch self {
         case .pointer(let pointer): !pointer.buttons.isEmpty
         // Keys are let go of when the app is left for a moment, as when dictation starts.
         case .scroll, .gesture, .releaseAll: false
-        case .key, .text, .touch: true
+        case .key(let key): key.phase == .down
+        case .text, .touch: true
         }
     }
 }

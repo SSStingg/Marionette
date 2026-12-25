@@ -107,6 +107,15 @@ struct RemoteDisplayStage: View {
                 }
                 .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
             }
+            .overlay(alignment: .bottom) {
+                if !session.composedText.isEmpty {
+                    ComposedText(text: session.composedText)
+                        // Above the control strip, which stands on the keyboard.
+                        .padding(.bottom, session.uiState.bottomObstruction + 64)
+                        .padding(.horizontal)
+                        .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
+                }
+            }
             .onChange(of: metrics, initial: true) { _, new in
                 // Without it, a zoomed picture at the camera's edge would move under the camera.
                 guard let cameras = new.cameras else { return }
@@ -196,6 +205,25 @@ private struct BarEdgeEffect: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         }
+    }
+}
+
+/// What is being composed with an input method (kana before they are kanji): a text field would show
+/// it, and the remote computer does not have it yet.
+private struct ComposedText: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.title3)
+            .lineLimit(3)
+            .truncationMode(.head)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .environment(\.colorScheme, .dark)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("composed-text")
     }
 }
 
