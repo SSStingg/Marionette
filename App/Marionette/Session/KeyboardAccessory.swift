@@ -10,9 +10,9 @@ import MarionetteKit
 /// The bar above the system keyboard: the keys a Mac needs that the system keyboard lacks.
 ///
 /// Modifiers latch (tap: next key only; tap again: locked; third tap: off). Escape, tab, forward
-/// delete and the arrows are held for as long as they are pressed, so the Mac repeats them. A second
-/// page has F1 to F12, and a third every other key the remote keyboard can send. The bar itself is
-/// Liquid Glass; the key caps on it are opaque.
+/// delete and the arrows repeat while they are held. A second page has F1 to F12, and a third every
+/// other key the remote keyboard can send. The bar itself is Liquid Glass; the key caps on it are
+/// opaque.
 struct KeyboardAccessoryBar: View {
     let session: SessionModel
 
@@ -160,12 +160,14 @@ struct KeyboardAccessoryBar: View {
     }
 
     private func pageButton(title: String, name: String, target: AccessoryPage) -> some View {
-        KeyCap(accessibilityName: name, onPress: {}, onRelease: { session.setAccessoryPage(target) }) {
+        Button { session.setAccessoryPage(target) } label: {
             Text(title)
                 .font(.system(.footnote, design: .rounded).weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
         }
+        .buttonStyle(KeyCapButtonStyle())
+        .accessibilityLabel(name)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityIdentifier("accessory-page-\(target.rawValue)")
     }

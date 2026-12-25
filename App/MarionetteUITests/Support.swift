@@ -148,6 +148,13 @@ extension XCUIApplication {
         buttons["enter-full-screen"].waitToExist()
     }
 
+    /// How many keys have gone down at the remote computer, repeats included.
+    var keyPresses: Int {
+        let value = remoteDisplay.value as? String ?? ""
+        guard let range = value.range(of: #"\d+(?= key presses)"#, options: .regularExpression) else { return -1 }
+        return Int(value[range]) ?? -1
+    }
+
     /// Waits until the remote display reports the given text in its accessibility value.
     @discardableResult
     func waitForRemoteDisplay(containing text: String, timeout: TimeInterval = 15) -> Bool {

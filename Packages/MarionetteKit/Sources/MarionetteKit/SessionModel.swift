@@ -66,6 +66,9 @@ public final class SessionModel: Identifiable {
         }
     }
 
+    /// How long a finger stays still on an on-screen key before the key is held down.
+    public nonisolated static let keyHoldDelay = Duration.seconds(DeckTouchRecognizer.holdDelay)
+
     // MARK: Observable snapshot
 
     public nonisolated let id: UUID
@@ -163,6 +166,12 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored private var directTouch: DirectTouchInterpreter?
     @ObservationIgnored private var stageTrackpad = TrackpadInterpreter(zoomAnchor: .touchCentroid)
     @ObservationIgnored private var deckTrackpad = TrackpadInterpreter(zoomAnchor: .pointer)
+    @ObservationIgnored private var barTouches = BarKeyTouches()
+    @ObservationIgnored private var nextBarTouch = 0
+    /// Bumped when everything is let go of: what fingers on the bar began before means nothing after.
+    @ObservationIgnored private var barTouchGeneration = 0
+    /// The key tapped on the bar just now, still down for a moment.
+    @ObservationIgnored private var tappedBarKey: (key: KeyCode, release: Task<Void, Never>)?
     /// Which of the deck's touches type and which are the trackpad's while the Mac keyboard is up.
     @ObservationIgnored private var deckTouches = DeckTouchRecognizer()
     @ObservationIgnored private var heldButtons: PointerButtons = []
@@ -1849,12 +1858,14 @@ public final class SessionModel: Identifiable {
     /// Text from the software keyboard, an input method or dictation.
     public func insertText(_ text: String) {
         guard acceptsInput, !text.isEmpty else { return }
+        sendWaitingBarKeys()
         send(translator.events(forInsertedText: text, modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
 
     public func deleteBackward() {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(translator.eventsForDeleteBackward(modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
@@ -1862,6 +1873,7 @@ public final class SessionModel: Identifiable {
     /// One press of a non-character key (Escape, Tab, arrows), with the latched modifiers.
     public func pressKey(_ key: KeyCode) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(translator.stroke(key, modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
@@ -1870,6 +1882,7 @@ public final class SessionModel: Identifiable {
     /// live modifier state miss a chord sent in one burst.
     public func perform(_ shortcut: Shortcut) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(shortcut.pressEvents)
         let token = attempt
         Task { [weak self] in
@@ -1890,10 +1903,97 @@ public final class SessionModel: Identifiable {
         source: KeyboardState.Source = .onScreen
     ) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
+        press(key, characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, source: source)
+    }
+
+    private func press(_ key: KeyCode, characters: String? = nil, charactersIgnoringModifiers: String? = nil, source: KeyboardState.Source = .onScreen) {
         keyboard.latchedModifiers = uiState.modifiers.activeModifiers
         let events = keyboard.keyDown(key, characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, source: source)
         send(events)
         if !events.isEmpty, KeyboardState.repeats(key) { startRepeating(key, source: source) }
+    }
+
+    // MARK: The bar above the system keyboard
+
+    /// A finger landed on a key of the bar. Returns the name to report the rest of its touch by.
+    public func barKeyTouched(_ key: KeyCode) -> Int {
+        nextBarTouch += 1
+        let id = nextBarTouch
+        guard acceptsInput else { return id }
+        barTouches.began(id, on: key)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.keyHoldDelay)
+            guard let self, let key = self.barTouches.held(id) else { return }
+            self.sendWaitingBarKeys(before: id)
+            self.press(key)
+        }
+        return id
+    }
+
+    /// The finger moved: it is not holding its key.
+    public func barTouchMoved(_ id: Int) {
+        barTouches.moved(id)
+    }
+
+    /// The finger left its key.
+    public func barTouchEnded(_ id: Int, _ end: BarTouchEnd) {
+        if end == .lifted(isInside: true) { sendWaitingBarKeys(before: id) }
+        switch barTouches.ended(id, end) {
+        case .tap(let key): tapBarKey(key)
+        case .release(let key): keyUp(key)
+        case .nothing: break
+        }
+    }
+
+    /// One press of a key of the bar.
+    public func tapBarKey(_ key: KeyCode) {
+        guard acceptsInput else { return }
+        finishBarTap()
+        press(key)
+        // Down for a moment, as under a finger: apps that read the live state of the modifiers miss a
+        // chord sent in one burst.
+        tappedBarKey = (key, Task { [weak self] in
+            try? await Task.sleep(for: Shortcut.holdDuration)
+            guard !Task.isCancelled else { return }
+            self?.finishBarTap()
+        })
+    }
+
+    /// Lets go of the key tapped last, with the modifiers it used up, before anything else goes out.
+    private func finishBarTap() {
+        guard let tapped = tappedBarKey else { return }
+        tappedBarKey = nil
+        tapped.release.cancel()
+        keyUp(tapped.key)
+    }
+
+    /// Another key or text is about to go out: the keys that fingers on the bar were on before it
+    /// go down first.
+    private func sendWaitingBarKeys(before id: Int? = nil) {
+        finishBarTap()
+        for key in barTouches.waiting(before: id) { press(key) }
+    }
+
+    /// A finger landed on a modifier of the bar, which latches at once: whatever is done with another
+    /// finger, a mouse or a hardware keyboard gets it.
+    /// - Returns: What takes it back, should the finger turn out to scroll the bar. It does nothing
+    ///   once the modifier has been used.
+    public func barModifierTouched(_ modifier: ModifierLatch.Modifier, side: ModifierLatch.Side = .left) -> () -> Void {
+        sendWaitingBarKeys()
+        let generation = barTouchGeneration
+        let before = uiState.modifiers.state(of: modifier, side: side)
+        tapModifier(modifier, side: side)
+        let after = uiState.modifiers.state(of: modifier, side: side)
+        return { [weak self] in
+            guard let self, self.acceptsInput, self.barTouchGeneration == generation, after != before,
+                  self.uiState.modifiers.state(of: modifier, side: side) == after
+            else { return }
+            var latch = self.uiState.modifiers
+            let events = latch.setState(before, for: modifier, side: side)
+            self.uiState.modifiers = latch
+            self.send(events.map(InputEvent.key))
+        }
     }
 
     /// Repeats the key most recently pressed while it stays down, as macOS does.
@@ -1949,6 +2049,7 @@ public final class SessionModel: Identifiable {
     /// left out of ``inputTally``'s text.
     public func typePassword(_ password: String) {
         guard acceptsInput, !password.isEmpty else { return }
+        sendWaitingBarKeys()
         // A modifier still down on the remote machine would make shortcuts of the characters.
         if !uiState.modifiers.isEmpty || hasHeldKeys { releaseAllInput() }
         for event in translator.events(forInsertedText: password, modifiers: []) { deliver(event, isSecret: true) }
@@ -2026,6 +2127,7 @@ public final class SessionModel: Identifiable {
     /// ⌘V for the remote machine. If ⌘ is already down there (held on a hardware keyboard, or
     /// latched on screen) only V is pressed, so ⌘ is not let go of under the user's finger.
     private func pasteKeys() -> (events: [InputEvent], usesOneShots: Bool) {
+        sendWaitingBarKeys()
         keyboard.latchedModifiers = uiState.modifiers.activeModifiers
         let held = keyboard.modifiers
         if held.hasCommand {
@@ -2118,6 +2220,10 @@ public final class SessionModel: Identifiable {
         fileDrags.inputWillBeReleased(everything: notifyingRemote)
         cancelGestures()
         interact(relative: false) { pointerInterpreter.cancel(context: &$0) }
+        barTouches = BarKeyTouches()
+        barTouchGeneration += 1
+        tappedBarKey?.release.cancel()
+        tappedBarKey = nil
         let keyUps = keyboard.releaseAll()
         if notifyingRemote { send(keyUps) }
         if !uiState.modifiers.isEmpty {

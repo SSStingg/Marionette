@@ -250,6 +250,30 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-studio-mac.local"].waitToExist()
     }
 
+    /// A key on the bar acts when the finger lifts from it, not when it lands to scroll the bar.
+    @MainActor
+    func testScrollingTheKeyBarTypesNothing() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.showInputPanel("System Keyboard")
+        func swipe(from key: String, by distance: CGFloat, resting: TimeInterval, velocity: XCUIGestureVelocity) {
+            let start = app.buttons[key].waitToExist().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: resting, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: velocity, thenHoldForDuration: 0)
+        }
+        // A modifier is not left on, by a swipe that starts at once or by one from a resting finger.
+        swipe(from: "modifier-command", by: -80, resting: 0.05, velocity: .fast)
+        swipe(from: "modifier-command", by: 80, resting: 0.2, velocity: .slow)
+        XCTAssertEqual(app.buttons["modifier-command"].value as? String, "Off")
+        let sent = app.keyPresses
+        swipe(from: "key-Escape", by: -120, resting: 0.05, velocity: .fast)
+        swipe(from: "key-Tab", by: 120, resting: 0.2, velocity: .slow)
+        XCTAssertEqual(app.keyPresses, sent)
+        app.buttons["key-Escape"].tap()
+        XCTAssertEqual(app.keyPresses, sent + 1)
+        app.buttons["key-Down Arrow"].press(forDuration: 1.5)
+        XCTAssertGreaterThan(app.keyPresses, sent + 5, "a held arrow repeats")
+    }
+
     @MainActor
     func testKeyboardAccessory() {
         let app = XCUIApplication.marionette(autoConnect: true)
