@@ -175,7 +175,7 @@ public final class SessionModel: Identifiable {
     /// Which of the deck's touches type and which are the trackpad's while the Mac keyboard is up.
     @ObservationIgnored private var deckTouches = DeckTouchRecognizer()
     @ObservationIgnored private var heldButtons: PointerButtons = []
-    /// The input settings read when the session opened (scroll direction, pointer speed).
+    /// The settings read when the session opened (scroll direction, pointer speed, display zoom).
     @ObservationIgnored private let inputPreferences: SessionPreferences
     /// Mouse, trackpad and Pencil: an absolute pointer with its own set of held buttons.
     @ObservationIgnored private var pointerInterpreter = PointerInterpreter()
@@ -614,6 +614,7 @@ public final class SessionModel: Identifiable {
         if computer.display == .fitToDevice, let limits = capabilities.displayConfiguration.value?.limits, limits.maximumVirtualDisplays > 0 {
             sizer = VirtualDisplaySizer(limits: limits)
             sizer?.prefersRetina = computer.prefersRetina
+            sizer?.zoom = inputPreferences.displayZoom
             // Only what was really asked for counts as applied; if the pane was not known in time,
             // or has changed since, this asks now.
             sizer?.markApplied(requestedDisplay)
@@ -1300,14 +1301,16 @@ public final class SessionModel: Identifiable {
     }
 
     private func virtualDisplayProposal() -> VirtualDisplaySizer.Proposal? {
-        VirtualDisplaySizer.proposal(forPane: stagePane, deviceScale: stagePaneScale, limits: displayLimits, prefersRetina: computer.prefersRetina)
+        VirtualDisplaySizer.proposal(forPane: stagePane, deviceScale: stagePaneScale, limits: displayLimits, prefersRetina: computer.prefersRetina, zoom: inputPreferences.displayZoom)
     }
 
     private var displayLimits: DisplayConfigurationLimits {
         session?.capabilities.displayConfiguration.value?.limits
             ?? DisplayConfigurationLimits(
                 maximumVirtualDisplays: 1,
-                minimumPointSize: PixelSize(width: 800, height: 600),
+                // What a Mac takes, or it would be asked for another display once it has said so.
+                minimumPointSize: PixelSize(width: 200, height: 200),
+                minimumHiDPIPointSize: PixelSize(width: 800, height: 600),
                 maximumPixelSize: PixelSize(width: 3840, height: 2160),
                 canSelectPhysicalDisplays: false
             )
@@ -1323,7 +1326,7 @@ public final class SessionModel: Identifiable {
     /// shown; otherwise like the first, one display switch away on this device.
     private func secondaryDisplayRequest(matching first: VirtualDisplayRequest) -> VirtualDisplayRequest {
         if let screen = externalScreen,
-           let proposal = VirtualDisplaySizer.proposal(forPane: screen.size, deviceScale: screen.scale, limits: displayLimits, prefersRetina: computer.prefersRetina) {
+           let proposal = VirtualDisplaySizer.proposal(forPane: screen.size, deviceScale: screen.scale, limits: displayLimits, prefersRetina: computer.prefersRetina, zoom: inputPreferences.displayZoom) {
             return proposal.request
         }
         return first

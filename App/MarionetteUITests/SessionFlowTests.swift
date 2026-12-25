@@ -379,7 +379,10 @@ final class SessionFlowTests: XCTestCase {
         openLibraryMenuItem(app, "Settings")
         let natural = app.switches["natural-scrolling"].waitToExist()
         XCTAssertEqual(natural.value as? String, "1", "natural scrolling is on by default")
-        app.buttons["Automatically"].waitToExist().tap()
+        // Below the fold of the iPad's sheet.
+        let automatically = app.buttons["Automatically"]
+        for _ in 0..<4 where !automatically.isHittable { app.swipeUp() }
+        automatically.waitToExist().tap()
         app.buttons["When You Paste"].waitToExist().tap()
         XCTAssertFalse(app.buttons["SSH Keys"].exists, "SSH keys have their own page")
     }

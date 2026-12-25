@@ -59,6 +59,16 @@ public enum DeckSurface: Sendable, Hashable {
     case keyboard
 }
 
+extension DisplayZoom {
+    public var title: String {
+        switch self {
+        case .largerText: String(localized: "Larger Text", bundle: #bundle)
+        case .standard: String(localized: "Default", bundle: #bundle)
+        case .moreSpace: String(localized: "More Space", bundle: #bundle)
+        }
+    }
+}
+
 /// Which keys the bar above the system keyboard is showing.
 public enum AccessoryPage: String, Sendable, Hashable, Codable {
     /// Modifiers, escape, tab, forward delete and the arrows.
@@ -160,6 +170,8 @@ public struct SessionPreferences: Sendable, Hashable {
     /// The side of Display 1 where a trackpad's pointer goes on to Display 2 (and of Display 2 to
     /// Display 3); it comes back across the opposite side.
     public var secondaryDisplayEdge: DisplayEdge = .right
+    /// How much a display made to fit this device shows on it.
+    public var displayZoom: DisplayZoom = .standard
     /// Return follows the login password when the paste control types it.
     public var pressesReturnAfterLoginPassword = false
 
@@ -181,6 +193,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let audioMutedKey = "session.audioMuted"
     private static let hdrKey = "session.hdr"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
+    private static let displayZoomKey = "display.zoom"
     private static let returnAfterLoginPasswordKey = "input.returnAfterLoginPassword"
 
     public init(defaults: UserDefaults) {
@@ -208,6 +221,7 @@ public struct SessionPreferences: Sendable, Hashable {
         isAudioMuted = defaults.bool(forKey: Self.audioMutedKey)
         if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
         if let raw = defaults.string(forKey: Self.secondaryDisplayEdgeKey), let edge = DisplayEdge(rawValue: raw) { secondaryDisplayEdge = edge }
+        if let raw = defaults.string(forKey: Self.displayZoomKey), let zoom = DisplayZoom(rawValue: raw) { displayZoom = zoom }
         pressesReturnAfterLoginPassword = defaults.bool(forKey: Self.returnAfterLoginPasswordKey)
     }
 
@@ -230,6 +244,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(isAudioMuted, forKey: Self.audioMutedKey)
         defaults.set(isHDREnabled, forKey: Self.hdrKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
+        defaults.set(displayZoom.rawValue, forKey: Self.displayZoomKey)
         defaults.set(pressesReturnAfterLoginPassword, forKey: Self.returnAfterLoginPasswordKey)
     }
 

@@ -77,6 +77,22 @@ private func propose(_ width: Double, _ height: Double, at deviceScale: Double, 
         #expect(approximately(proposal.residualZoom, 2.0 / 3.0, tolerance: 0.01))
     }
 
+    @Test func displayZoomTradesTheSizeOfThingsForSpace() throws {
+        func size(_ width: Double, _ height: Double, at scale: Double, _ zoom: DisplayZoom) throws -> VirtualDisplayRequest {
+            try #require(VirtualDisplaySizer.proposal(forPane: ViewSize(width: width, height: height), deviceScale: scale, limits: macLimits, zoom: zoom)).request
+        }
+        // An 11-inch iPad on its side: Retina at every zoom, held a little short by the Mac's limit.
+        #expect(try size(1210, 834, at: 2, .largerText) == VirtualDisplayRequest(pointSize: PixelSize(width: 908, height: 626), scale: 2))
+        #expect(try size(1210, 834, at: 2, .standard) == VirtualDisplayRequest(pointSize: PixelSize(width: 1210, height: 834), scale: 2))
+        #expect(try size(1210, 834, at: 2, .moreSpace) == VirtualDisplayRequest(pointSize: PixelSize(width: 1568, height: 1080), scale: 2))
+        // A 13-inch one has no room for it at Retina.
+        #expect(try size(1376, 1032, at: 2, .moreSpace) == VirtualDisplayRequest(pointSize: PixelSize(width: 1834, height: 1376), scale: 1))
+        // A phone held upright has no Retina display at any zoom.
+        let phone = try DisplayZoom.allCases.map { try size(402, 874, at: 3, $0) }
+        #expect(phone.allSatisfy { $0.scale == 1 })
+        #expect(phone.map(\.pointSize.width) == [604, 804, 994])
+    }
+
     @Test func withoutRetinaABigPaneGetsItsOwnPixelsAt1x() throws {
         let proposal = try propose(1376, 1032, at: 2, retina: false)
         #expect(proposal.request.scale == 1)

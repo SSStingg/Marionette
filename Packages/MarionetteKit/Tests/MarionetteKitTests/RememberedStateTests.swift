@@ -111,6 +111,21 @@ import Testing
         model.disconnect()
     }
 
+    /// The size asked for while connecting is the one asked for once the Mac has given its limits.
+    @Test func aPhoneHeldUprightGetsItsLargerTextDisplayAtTheFirstRequest() async throws {
+        var fixture = try Fixture()
+        fixture.computer.display = .fitToDevice
+        var preferences = SessionPreferences()
+        preferences.displayZoom = .largerText
+        preferences.save(to: fixture.defaults)
+        let model = fixture.makeModel()
+        model.stageLayoutChanged(size: CGSize(width: 402, height: 874), safeArea: .zero, deviceScale: 3)
+        model.start()
+        try await waitUntil { model.phase == .connected && !model.layout.displays.isEmpty }
+        #expect(model.selectedDisplay?.pixelSize == PixelSize(width: 604, height: 1312))
+        model.disconnect()
+    }
+
     @Test func inAWindowTheSessionIsAlwaysFullScreenAndTheSavedChoiceIsLeftAlone() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()

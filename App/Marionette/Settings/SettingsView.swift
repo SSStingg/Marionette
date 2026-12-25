@@ -1,11 +1,12 @@
 // Copyright © 2026 Turing Software, LLC
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import RemoteDesktopInteraction
 import SwiftUI
 import UIKit
 import MarionetteKit
 
-/// App-wide settings: input, the clipboard, and the licences of what it is built from.
+/// App-wide settings: input, the display, the clipboard, and the licences of what it is built from.
 struct SettingsView: View {
     let environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -55,6 +56,18 @@ struct SettingsView: View {
                     Text("Input")
                 }
                 Section {
+                    Picker("Display Zoom", selection: $preferences.displayZoom) {
+                        ForEach(DisplayZoom.allCases, id: \.self) { zoom in
+                            Text(zoom.title).tag(zoom)
+                        }
+                    }
+                    .accessibilityIdentifier("display-zoom")
+                } header: {
+                    Text("Display")
+                } footer: {
+                    Text("Display Zoom applies to computers set to Fit This Device.")
+                }
+                Section {
                     Picker("Clipboard Sharing", selection: $preferences.clipboardMode) {
                         ForEach(ClipboardMode.allCases, id: \.self) { mode in
                             Text(mode.title).tag(mode)
@@ -84,7 +97,7 @@ struct SettingsView: View {
             }
             .onAppear { preferences = SessionPreferences(defaults: environment.defaults) }
             .onChange(of: preferences) { _, new in
-                // Only the input settings are this screen's; the rest is written by sessions.
+                // Only these settings are this screen's; the rest is written by sessions.
                 var stored = SessionPreferences(defaults: environment.defaults)
                 // The new default replaces whichever input was shown last.
                 if stored.defaultInputPanel != new.defaultInputPanel { stored.lastInputPanel = nil }
@@ -94,6 +107,7 @@ struct SettingsView: View {
                 stored.secondaryDisplayEdge = new.secondaryDisplayEdge
                 stored.clipboardMode = new.clipboardMode
                 stored.pressesReturnAfterLoginPassword = new.pressesReturnAfterLoginPassword
+                stored.displayZoom = new.displayZoom
                 stored.save(to: environment.defaults)
             }
         }
