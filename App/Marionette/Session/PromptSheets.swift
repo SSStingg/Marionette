@@ -38,7 +38,7 @@ struct PromptSheet: View {
             .toolbar {
                 if !isChangedHostKey {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", role: .cancel) { broker.cancelPending() }
+                        CancelButton { broker.cancelPending() }
                     }
                 }
             }

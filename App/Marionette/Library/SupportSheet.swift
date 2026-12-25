@@ -72,7 +72,7 @@ struct SupportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    ConfirmButton { dismiss() }
                 }
             }
             .onInAppPurchaseCompletion { _, result in

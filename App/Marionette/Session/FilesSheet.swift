@@ -24,7 +24,7 @@ struct FilesSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { session.setFilesPresented(false) }
+                        ConfirmButton { session.setFilesPresented(false) }
                     }
                 }
         }

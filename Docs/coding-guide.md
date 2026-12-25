@@ -17,7 +17,8 @@ When the system offers no API for something, leave the feature out; do not work 
   methods. Logic lives in `MarionetteKit` and below, where it can be unit-tested; the app target has
   no view models of its own.
 - **Navigation.** A session is a full-screen cover over the library. Every sheet has its own
-  `NavigationStack` with an inline title and Done/Cancel in `.confirmationAction`/`.cancellationAction`.
+  `NavigationStack` with an inline title, and `ConfirmButton` (✓) and `CancelButton` (✕) in
+  `.confirmationAction` and `.cancellationAction`.
   A sheet with unsaved changes disables interactive dismissal and asks before discarding.
 - **Toolbars.** Primary actions go in `.topBarTrailing`, the rest in `.secondaryAction`; session
   details live in the title menu. The iPad menu bar (`MarionetteCommands`) and the session's control

@@ -28,7 +28,7 @@ struct HelpSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    ConfirmButton { dismiss() }
                 }
             }
         }

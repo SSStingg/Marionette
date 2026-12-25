@@ -71,7 +71,7 @@ struct SSHKeysView: View {
                 }
                 ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    ConfirmButton { dismiss() }
                 }
             }
             .sheet(item: $form, onDismiss: reload) { model in
@@ -190,13 +190,13 @@ struct SSHKeyFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    CancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.isSaving {
                         ProgressView()
                     } else {
-                        Button(isNew ? "Create" : "Import") {
+                        ConfirmButton(isNew ? "Create" : "Import") {
                             Task { if await model.save() != nil { dismiss() } }
                         }
                         .disabled(!model.canSave)

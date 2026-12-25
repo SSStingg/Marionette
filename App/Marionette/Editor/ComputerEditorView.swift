@@ -53,12 +53,12 @@ struct ComputerEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) {
+                    CancelButton {
                         if model.hasChanges { confirmsDiscard = true } else { onFinish(nil) }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(model.isNew ? "Add" : "Save") {
+                    ConfirmButton(model.isNew ? "Add" : "Save") {
                         Task { if let saved = await model.save() { onFinish(saved) } }
                     }
                     .disabled(!model.canSave)
