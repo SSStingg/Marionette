@@ -628,6 +628,8 @@ Keys are X11 keysyms in `KeyEvent` (`0x04`) or inside `0x10` blocks.
 - Positions are framebuffer pixels in both dialects.
 - On Apple's protocol, button bits 1 and 2 are swapped relative to RFB *(reference)*; on plain RFB
   3.8 to a Mac, right is bit 2 (mask 4) as usual.
+- **A move between two clicks makes them two single clicks.** Two clicks 0.37 s apart count as a double
+  click; with one move of a point between them each counts as one (macOS 27.0.1, interval 0.5 s).
 - For 2 s after the Mac's own mouse moves, a viewer's pointer events in shared-control mode are
   discarded ("ignore mouse move delta") *(static analysis)*.
 
@@ -649,9 +651,14 @@ under that id.
   one jump late or not at all. Meanwhile the Mac drew the right cursor into its own pictures. At
   rest, the viewer showed an I-beam over the desktop, an arrow over text, or a resize arrow after a
   sweep to the right edge past a window's border. Standard mode behaved the same on a still screen.
+- A click, a scroll or anything else that changes what is under the pointer changes the cursor with no
+  move at all, and no shape goes out: the viewer still had the old one 2.5 s after a click and after
+  a scroll, in Standard mode.
+- The picture is at one pixel per point on a 2x display too, and the cursor's scale on the Mac
+  (`CGSSetCursorScale`, 4 for a test) does not change it.
 - **A move one point aside and back brings the shape.** Sent 0.4 s after each of 8 jumps, and
   0.15 s after each of 20 jumps and 18 sweeps past a window's border to the right edge, it brought
-  the right shape every time. These brought none: a pointer event repeating the last position (the
+  the right shape every time; so it did 0.6 s after a click and 0.15 s after a scroll. These brought none: a pointer event repeating the last position (the
   agent drops it, see [Encrypted input](#encrypted-input-0x10)), a move of one pixel at 2x,
   and a `FramebufferUpdateRequest`.
 

@@ -98,10 +98,17 @@ struct SessionTiming: Sendable {
     var encryptsInput = true
     /// Standard mode says it shows every display, as Screen Sharing.app does. Off only for experiments.
     var saysEveryDisplay = true
-    /// How long the pointer rests after a move before it is nudged so that the Mac sends the cursor
-    /// shape the move led to (see ``ARDSessionCore/schedulePointerNudge(_:)``); `nil` never nudges.
-    /// Nudged this long after each move, a macOS 27.0.1 VM sent the right shape every time.
-    var pointerNudgeDelay: Duration? = .milliseconds(150)
+    /// How long after the last move, release or scroll the resting pointer is nudged, each time, so
+    /// that the Mac sends the cursor shape that input led to (see
+    /// ``ARDSessionCore/schedulePointerNudge(_:)``); empty never nudges. The first is for a shape
+    /// changed at once: nudged 150 ms after each move, a macOS 27.0.1 VM sent the right one every
+    /// time. The later ones are for what takes longer, such as a page that loads. The last is within
+    /// the 2 s for which a Mac discards a viewer's moves once its own mouse has moved: in High
+    /// Performance the Mac does not say that it did, and a later nudge would take the pointer back.
+    var pointerNudgeDelays: [Duration] = [.milliseconds(150), .seconds(1), .milliseconds(1900)]
+    /// After a button is let go no nudge comes sooner than this: longer than a Mac's default double
+    /// click interval (0.5 s), as a move between the clicks would change what they do.
+    var pointerNudgeDelayAfterClick: Duration = .milliseconds(600)
     /// How long the Mac may take to name the folder under a dropped drag of files. It answers
     /// within a quarter of a second when it answers at all.
     var dropAnswerLimit: Duration = .seconds(3)
@@ -137,6 +144,18 @@ final class ARDSessionCore: Sendable, InputSink {
         case touch
     }
 
+    struct RestingPointer {
+        var at: (x: UInt16, y: UInt16)
+        /// Where to nudge it to.
+        var nudge: (x: UInt16, y: UInt16)
+        var layoutGeneration: UInt64
+        /// When it is to be nudged, soonest first; never empty.
+        var due: [ContinuousClock.Instant]
+        var wasNudged = false
+        /// A click came just before, and may have opened a menu.
+        var followsClick = false
+    }
+
     struct Shared {
         var state: SessionState = .connected
         /// This device found no decoder for the stream the Mac sends: its pictures arrive and cannot
@@ -155,10 +174,14 @@ final class ARDSessionCore: Sendable, InputSink {
         var keysDown: [KeyIdentity: UInt32] = [:]
         var buttonsDown: PointerButtons = []
         var lastPointer: (x: UInt16, y: UInt16) = (0, 0)
-        /// The latest move with no button down, while it waits to be nudged: where it went, where
-        /// to nudge it to, the layout it was made in, and when.
-        var restingPointer: (at: (x: UInt16, y: UInt16), nudge: (x: UInt16, y: UInt16), layoutGeneration: UInt64, movedAt: ContinuousClock.Instant)?
-        var pointerNudge: Task<Void, Never>?
+        /// The layout ``lastPointer`` is a position in; `nil` before there is one.
+        var lastPointerGeneration: UInt64?
+        /// The pointer at rest with no button down, while nudges of it are due.
+        var restingPointer: RestingPointer?
+        /// Waits for the next nudge, and when it will look.
+        var pointerNudge: (task: Task<Void, Never>, wake: ContinuousClock.Instant)?
+        /// When the last button was let go.
+        var lastRelease: ContinuousClock.Instant?
         /// When the last key or pointer event was made; an encrypted event says how long before it
         /// the one before was.
         var lastInputAt: ContinuousClock.Instant?
@@ -420,6 +443,20 @@ final class ARDSessionCore: Sendable, InputSink {
         var move: MoveKind?
         shared.withLock { shared in
             guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe else { return }
+            let isTyping = switch event {
+            // A modifier is part of a click, and is let go of right after it.
+            case .key(let key): key.phase == .down && key.key?.modifier == nil
+            case .text: true
+            default: false
+            }
+            // A nudge long after the pointer moved, or after the click that opened it, could take a
+            // menu's or a list's selection away from the keyboard. The first after a move belongs to
+            // the move itself.
+            if isTyping, let rest = shared.restingPointer {
+                shared.restingPointer = rest.wasNudged || rest.followsClick ? nil : RestingPointer(
+                    at: rest.at, nudge: rest.nudge, layoutGeneration: rest.layoutGeneration, due: Array(rest.due.prefix(1))
+                )
+            }
             switch event {
             case .key(let key):
                 let identity: KeyIdentity? = key.key.map(KeyIdentity.position)
@@ -466,19 +503,19 @@ final class ARDSessionCore: Sendable, InputSink {
                     break
                 }
                 let moved = position != shared.lastPointer
+                let isRelease = !shared.buttonsDown.isEmpty && pointer.buttons.isEmpty
                 shared.lastPointer = position
+                shared.lastPointerGeneration = pointer.layoutGeneration
                 move = pointer.buttons == shared.buttonsDown ? .pointer : nil
                 shared.buttonsDown = pointer.buttons
                 messages.append(pointerMessage(buttonMask: AppleButtonMask.encode(pointer.buttons), x: position.x, y: position.y, &shared))
-                // Not after a press or release either, even one that lands a little way off: a
-                // move between the clicks of a double click would change what it does.
-                if move == nil || !pointer.buttons.isEmpty {
+                if !pointer.buttons.isEmpty {
                     shared.restingPointer = nil
-                } else if moved, timing.pointerNudgeDelay != nil, !shared.cursor.isCompositedInFrames {
-                    shared.restingPointer = Self.nudge(from: position, on: pointer.display, in: shared).map {
-                        (at: position, nudge: $0, layoutGeneration: pointer.layoutGeneration, movedAt: .now)
-                    }
-                    if shared.restingPointer != nil { schedulePointerNudge(&shared) }
+                } else if moved || isRelease {
+                    // The click that just ended may be the first of two, also when the finger moves
+                    // a little after it.
+                    if isRelease { shared.lastRelease = .now }
+                    restPointer(on: pointer.display, &shared)
                 }
                 if !shared.cursor.isCompositedInFrames, let placement = shared.placements[pointer.display] {
                     // The pointer is drawn by the client, at once, where the user put it.
@@ -489,12 +526,16 @@ final class ARDSessionCore: Sendable, InputSink {
                 }
             case .scroll(let scroll):
                 // No nudge among the events of a scroll, a gesture or fingers on the Mac's screen,
-                // where the Mac's apps may take a move as the end of them.
+                // where the Mac's apps may take a move as the end of them. After a scroll, something
+                // else is under the pointer.
                 shared.restingPointer = nil
                 guard scroll.layoutGeneration == shared.layout.generation,
                       let position = Self.wirePosition(scroll.position, on: scroll.display, in: shared),
                       let placement = shared.placements[scroll.display]
                 else { return }
+                defer {
+                    if Self.isScrollOver(scroll), shared.buttonsDown.isEmpty { restPointer(on: scroll.display, &shared) }
+                }
                 // The Mac scrolls by a distance in points. Wheel notches count ten points each.
                 let unit = scroll.isPrecise ? 1 / placement.scale : 10
                 if scroll.phase == .began { shared.scrollRemainder = (0, 0) }
@@ -681,6 +722,7 @@ final class ARDSessionCore: Sendable, InputSink {
             // The Mac reports this viewer's own moves too, once they have taken effect.
             guard (x, y) != shared.lastPointer else { return nil }
             shared.lastPointer = (x, y)
+            shared.lastPointerGeneration = shared.layout.generation
             shared.restingPointer = nil
             let scale = shared.placements.values.first?.serverScale ?? 1
             shared.cursor.position = PixelPoint(x: Double(x) * scale, y: Double(y) * scale)
@@ -690,54 +732,108 @@ final class ARDSessionCore: Sendable, InputSink {
         if let state { cursorUpdates.send(state) }
     }
 
-    /// Moves the Mac's pointer a point aside and straight back once it has rested after a move, so
-    /// that the Mac sends the cursor shape the move led to.
+    /// The pointer came to rest where it is, on `display`: its nudges are due from now.
+    private func restPointer(on display: DisplayID, _ shared: inout Shared) {
+        shared.restingPointer = nil
+        // The Mac moves its own pointer when its displays change: where this viewer last put it
+        // before then is not where it is.
+        guard !timing.pointerNudgeDelays.isEmpty, !shared.cursor.isCompositedInFrames,
+              shared.lastPointerGeneration == shared.layout.generation,
+              let nudge = Self.nudge(from: shared.lastPointer, on: display, in: shared)
+        else { return }
+        let now = ContinuousClock.now
+        let earliest = shared.lastRelease.map { $0 + timing.pointerNudgeDelayAfterClick } ?? now
+        shared.restingPointer = RestingPointer(
+            at: shared.lastPointer, nudge: nudge, layoutGeneration: shared.layout.generation,
+            due: timing.pointerNudgeDelays.map { max(now + $0, earliest) },
+            followsClick: earliest > now
+        )
+        schedulePointerNudge(&shared)
+    }
+
+    /// Whether the content has stopped with this event, or may have: a wheel does not say.
+    private static func isScrollOver(_ scroll: ScrollEvent) -> Bool {
+        switch (scroll.phase, scroll.momentumPhase) {
+        case (.ended, _), (.cancelled, _), (_, .ended), (_, .cancelled), (.none, .none): true
+        default: false
+        }
+    }
+
+    /// Moves the Mac's pointer a point aside and straight back once it has rested for a while, and
+    /// again later, so that the Mac sends the cursor shape it has by then.
     ///
-    /// A Mac's agent looks for a new cursor shape only when it sees a mouse move, and it sees each
-    /// move before the app under the pointer has changed the cursor for it. Without a further move,
-    /// the shape the last move of a gesture led to never reaches the viewer, which goes on drawing
-    /// the one before (a resize arrow over a text view, say).
-    func schedulePointerNudge(_ shared: inout Shared) {
-        guard shared.pointerNudge == nil, let delay = timing.pointerNudgeDelay else { return }
-        shared.pointerNudge = Task { [weak self] in
-            var due = ContinuousClock.now + delay
+    /// A Mac's agent looks for a new cursor shape only when it sees a mouse move. It sees each move
+    /// before the app under the pointer has changed the cursor for it, and a click, a scroll or a
+    /// page that loads changes the cursor with no move at all. Without a further move the viewer
+    /// goes on drawing the shape before (a text cursor over a button, say).
+    private func schedulePointerNudge(_ shared: inout Shared) {
+        guard let first = shared.restingPointer?.due.first else { return }
+        // One that looks sooner finds the new time; one asleep until a later nudge is replaced.
+        if let waiting = shared.pointerNudge {
+            if waiting.wake <= first { return }
+            waiting.task.cancel()
+        }
+        let task = Task { [weak self] in
+            var wake = first
             while true {
-                try? await ContinuousClock().sleep(until: due)
-                guard let self else { return }
-                let later: ContinuousClock.Instant? = self.shared.withLock { shared in
-                    guard let rest = shared.restingPointer, !Task.isCancelled else {
-                        shared.pointerNudge = nil
-                        return nil
-                    }
-                    // A newer move put the deadline back.
-                    if rest.movedAt + delay > .now { return rest.movedAt + delay }
-                    // A backed-up connection has moves waiting; the nudge follows them once it clears,
-                    // or the shape the last of them leads to never comes.
-                    if !shared.state.isDisconnected, shared.pendingMove != nil || self.connection.queuedBytes >= Self.inputBacklogLimit {
-                        return .now + delay
-                    }
-                    shared.restingPointer = nil
-                    shared.pointerNudge = nil
-                    guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe, shared.buttonsDown.isEmpty,
-                          rest.layoutGeneration == shared.layout.generation, shared.lastPointer == rest.at
-                    else { return nil }
-                    let nudge = [
-                        self.pointerMessage(buttonMask: 0, x: rest.nudge.x, y: rest.nudge.y, &shared),
-                        self.pointerMessage(buttonMask: 0, x: rest.at.x, y: rest.at.y, &shared),
-                    ]
-                    // Inside the lock, so that a newer move cannot go out before the move back. Input
-                    // still held goes first, even once the hold is over and its flush has yet to run.
-                    if ContinuousClock.now < shared.inputOpensAt || !shared.heldInput.isEmpty {
-                        shared.heldInput += nudge
-                        self.scheduleInputFlush(&shared)
-                    } else {
-                        for message in nudge { self.connection.send(message) }
-                    }
-                    return nil
-                }
-                guard let later else { return }
-                due = later
+                try? await ContinuousClock().sleep(until: wake)
+                guard let self, let next = self.nudgeRestingPointer() else { return }
+                wake = next
             }
+        }
+        shared.pointerNudge = (task, first)
+    }
+
+    /// Nudges the pointer if that is due. Returns when to look again, or `nil` when no more is due.
+    private func nudgeRestingPointer() -> ContinuousClock.Instant? {
+        shared.withLock { shared in
+            // Replaced, or the session is over.
+            guard !Task.isCancelled else { return nil }
+            let next = nudgeRestingPointer(&shared)
+            if let next {
+                shared.pointerNudge?.wake = next
+            } else {
+                shared.restingPointer = nil
+                shared.pointerNudge = nil
+            }
+            return next
+        }
+    }
+
+    private func nudgeRestingPointer(_ shared: inout Shared) -> ContinuousClock.Instant? {
+        guard let rest = shared.restingPointer, let due = rest.due.first else { return nil }
+        let now = ContinuousClock.now
+        // Newer input put it back.
+        if due > now { return due }
+        // A backed-up connection has moves waiting; the nudge follows them once it clears, or the
+        // shape the last of them leads to never comes.
+        if !shared.state.isDisconnected, shared.pendingMove != nil || connection.queuedBytes >= Self.inputBacklogLimit {
+            return now + .milliseconds(150)
+        }
+        guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe, shared.buttonsDown.isEmpty,
+              rest.layoutGeneration == shared.layout.generation, shared.lastPointer == rest.at
+        else { return nil }
+        // A Mac hides the cursor while someone types, and a move would bring it back. It may be on
+        // its way back already, for the move this nudge follows: a later nudge will tell.
+        if shared.cursor.isVisible { sendNudge(of: rest, &shared) }
+        // Those that came due meanwhile are this one.
+        shared.restingPointer?.wasNudged = true
+        shared.restingPointer?.due.removeAll { $0 <= now }
+        return shared.restingPointer?.due.first
+    }
+
+    private func sendNudge(of rest: RestingPointer, _ shared: inout Shared) {
+        let nudge = [
+            pointerMessage(buttonMask: 0, x: rest.nudge.x, y: rest.nudge.y, &shared),
+            pointerMessage(buttonMask: 0, x: rest.at.x, y: rest.at.y, &shared),
+        ]
+        // Inside the lock, so that a newer move cannot go out before the move back. Input still held
+        // goes first, even once the hold is over and its flush has yet to run.
+        if ContinuousClock.now < shared.inputOpensAt || !shared.heldInput.isEmpty {
+            shared.heldInput += nudge
+            scheduleInputFlush(&shared)
+        } else {
+            for message in nudge { connection.send(message) }
         }
     }
 
@@ -1158,7 +1254,7 @@ final class ARDSessionCore: Sendable, InputSink {
             shared.capabilities = SessionCapabilities()
             shared.inputFlush?.cancel()
             shared.moveFlush?.cancel()
-            shared.pointerNudge?.cancel()
+            shared.pointerNudge?.task.cancel()
             shared.heldInput.removeAll()
             defer {
                 shared.hubs.removeAll()

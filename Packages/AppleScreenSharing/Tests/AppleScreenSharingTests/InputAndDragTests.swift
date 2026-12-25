@@ -15,7 +15,7 @@ private func connect(
     var backend = AppleScreenSharingBackend()
     backend.sessionTiming.inputSettlingTime = .zero
     // Tests that count pointer events would count a nudge too; ScriptedPointerNudgeTests turn it on.
-    backend.sessionTiming.pointerNudgeDelay = nil
+    backend.sessionTiming.pointerNudgeDelays = []
     configure(&backend)
     let session = try await backend.connect(ScriptedMacTests.standardRequest(transport))
     return (session, transport.latest)
@@ -212,7 +212,7 @@ private extension RemoteSession {
     static let delay = Duration.milliseconds(20)
 
     private func connectNudging(_ options: ScriptedMac.Options = ScriptedMac.Options()) async throws -> (session: any RemoteSession, mac: ScriptedMac) {
-        try await connect(options) { $0.sessionTiming.pointerNudgeDelay = Self.delay }
+        try await connect(options) { $0.sessionTiming.pointerNudgeDelays = [Self.delay] }
     }
 
     @Test func aPointerAtRestIsNudgedAPointAsideAndBack() async throws {
@@ -238,8 +238,8 @@ private extension RemoteSession {
     }
 
     /// A nudge between the clicks of a double click, or during a drag, would change what they do.
-    @Test func noNudgeInACornerNorForAPressADragOrARelease() async throws {
-        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelay = .seconds(10) }
+    @Test func noNudgeInACornerNorDuringAPressOrADrag() async throws {
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
         let core = try #require((session as? ARDSession)?.core)
         func isNudgeDue() -> Bool { core.shared.withLock { $0.restingPointer != nil } }
         try session.point(63, 47)
@@ -250,14 +250,108 @@ private extension RemoteSession {
         #expect(!isNudgeDue())
         try session.point(30, 31, .primary)
         #expect(!isNudgeDue())
-        // Let go a little way off, as a finger may.
-        try session.point(31, 31)
-        #expect(!isNudgeDue())
-        await until("the input") { mac.inputTraffic.count >= 5 }
+        await until("the input") { mac.inputTraffic.count >= 4 }
         #expect(mac.inputTraffic == [
-            .pointer(mask: 0, x: 63, y: 47), .pointer(mask: 0, x: 10, y: 20), .pointer(mask: 1, x: 10, y: 20),
-            .pointer(mask: 1, x: 30, y: 31), .pointer(mask: 0, x: 31, y: 31),
+            .pointer(mask: 0, x: 63, y: 47), .pointer(mask: 0, x: 10, y: 20), .pointer(mask: 1, x: 10, y: 20), .pointer(mask: 1, x: 30, y: 31),
         ])
+        await session.disconnect()
+    }
+
+    /// A click changes what is under the pointer without moving it. The nudge waits out the time in
+    /// which a second click would make a double click, also after a move that follows the click.
+    @Test func aClickIsFollowedByANudgeOnceItCannotBecomeADoubleClick() async throws {
+        let (session, mac) = try await connect {
+            $0.sessionTiming.pointerNudgeDelays = [Self.delay]
+            $0.sessionTiming.pointerNudgeDelayAfterClick = .milliseconds(300)
+        }
+        let core = try #require((session as? ARDSession)?.core)
+        try session.point(10, 20, .primary)
+        let released = ContinuousClock.now
+        try session.point(10, 20)
+        #expect(try #require(core.shared.withLock { $0.restingPointer?.due.first }) >= released + .milliseconds(300))
+        try session.point(12, 20)
+        #expect(try #require(core.shared.withLock { $0.restingPointer?.due.first }) >= released + .milliseconds(300))
+        await until("the nudge") { mac.inputTraffic.count >= 5 }
+        #expect(mac.inputTraffic.suffix(2) == [.pointer(mask: 0, x: 14, y: 20), .pointer(mask: 0, x: 12, y: 20)])
+        await session.disconnect()
+    }
+
+    /// A page that loads, or an animation that ends, changes the cursor a while after the input.
+    @Test func aPointerThatStaysPutIsNudgedAgainLater() async throws {
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [Self.delay, .milliseconds(150), .milliseconds(300)] }
+        try session.point(10, 20)
+        await until("all three nudges") { mac.inputTraffic.count >= 7 }
+        let core = try #require((session as? ARDSession)?.core)
+        await until("the end of the nudges") { core.shared.withLock { $0.restingPointer == nil && $0.pointerNudge == nil } }
+        #expect(mac.inputTraffic.count == 7)
+        await session.disconnect()
+    }
+
+    /// A new move is nudged soon after it, though a later nudge for the one before is still to come.
+    @Test func aMoveIsNudgedPromptlyWhileALaterNudgeIsDue() async throws {
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [Self.delay, .seconds(60)] }
+        try session.point(10, 20)
+        await until("the first nudge") { mac.inputTraffic.count >= 3 }
+        try session.point(20, 20)
+        await until("the second nudge") { mac.inputTraffic.count >= 6 }
+        #expect(mac.inputTraffic.suffix(3) == [.pointer(mask: 0, x: 20, y: 20), .pointer(mask: 0, x: 22, y: 20), .pointer(mask: 0, x: 20, y: 20)])
+        await session.disconnect()
+    }
+
+    /// A move could take a menu's selection away from the arrow keys, or bring back the cursor the
+    /// Mac hides while someone types.
+    @Test func typingCallsOffTheLaterNudges() async throws {
+        let (session, _) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.seconds(10), .seconds(20)] }
+        let core = try #require((session as? ARDSession)?.core)
+        try session.point(10, 20)
+        #expect(core.shared.withLock { $0.restingPointer?.due.count } == 2)
+        session.key(.downArrow, nil, .down)
+        #expect(core.shared.withLock { $0.restingPointer?.due.count } == 1)
+        // The first has gone out by now.
+        try session.point(12, 20)
+        core.shared.withLock { $0.restingPointer?.wasNudged = true }
+        session.key(.upArrow, nil, .down)
+        #expect(core.shared.withLock { $0.restingPointer == nil })
+        // The click may have opened the menu that the arrow keys go through.
+        try session.point(12, 20, .primary)
+        try session.point(12, 20)
+        // The Command of a Command-click is let go of after it, which is no typing.
+        session.key(.leftCommand, nil, .up)
+        #expect(core.shared.withLock { $0.restingPointer != nil })
+        session.key(.leftArrow, nil, .down)
+        #expect(core.shared.withLock { $0.restingPointer == nil })
+        await session.disconnect()
+    }
+
+    /// The Mac shows it again for the move, but on a slow connection says so only after the first
+    /// nudge was due.
+    @Test func aHiddenCursorIsNudgedOnceItIsBack() async throws {
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [Self.delay, .milliseconds(400)] }
+        let core = try #require((session as? ARDSession)?.core)
+        core.shared.withLock { $0.cursor.isVisible = false }
+        try session.point(10, 20)
+        await until("the first nudge to be passed over") { core.shared.withLock { $0.restingPointer?.due.count } == 1 }
+        #expect(mac.inputTraffic == [.pointer(mask: 0, x: 10, y: 20)])
+        core.shared.withLock { $0.cursor.isVisible = true }
+        await until("the second nudge") { mac.inputTraffic.count >= 3 }
+        await session.disconnect()
+    }
+
+    /// The Mac's pointer is no longer where this viewer put it.
+    @Test func aScrollAfterTheDisplaysChangedIsNotNudged() async throws {
+        let (session, _) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
+        let core = try #require((session as? ARDSession)?.core)
+        let display = try #require(session.layout.displays.first)
+        try session.point(10, 20)
+        let generation = core.shared.withLock { shared in
+            shared.layout.generation += 1
+            return shared.layout.generation
+        }
+        session.input.send(.scroll(ScrollEvent(
+            display: display.id, position: PixelPoint(x: 10, y: 20), deltaX: 0, deltaY: -30, isPrecise: false,
+            phase: .none, momentumPhase: .none, layoutGeneration: generation
+        )))
+        #expect(core.shared.withLock { $0.restingPointer == nil })
         await session.disconnect()
     }
 
@@ -277,7 +371,7 @@ private extension RemoteSession {
 
     @Test func movesInQuickSuccessionAreNudgedOnceAtTheEnd() async throws {
         // Long enough that no pause between the moves on a loaded machine lets a nudge in early.
-        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelay = .milliseconds(500) }
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.milliseconds(500)] }
         for x in stride(from: 10, through: 40, by: 2) {
             try session.point(Double(x), 20)
         }
@@ -290,7 +384,7 @@ private extension RemoteSession {
 
     /// The Mac's own mouse took the pointer elsewhere: the nudge would take it back.
     @Test func theMacsOwnMouseCallsOffANudge() async throws {
-        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelay = .seconds(10) }
+        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
         let core = try #require((session as? ARDSession)?.core)
         try session.point(10, 20)
         #expect(core.shared.withLock { $0.restingPointer != nil })
@@ -305,7 +399,7 @@ private extension RemoteSession {
     @Test func aScrollAGestureOrAFingerCallsOffANudge() async throws {
         var options = ScriptedMac.Options()
         options.takesTouches = true
-        let (session, _) = try await connect(options) { $0.sessionTiming.pointerNudgeDelay = .seconds(10) }
+        let (session, _) = try await connect(options) { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
         let core = try #require((session as? ARDSession)?.core)
         let display = try #require(session.layout.displays.first)
         let generation = session.layout.generation
@@ -317,6 +411,12 @@ private extension RemoteSession {
             phase: .began, momentumPhase: .none, layoutGeneration: generation
         )))
         #expect(!isNudgeDue())
+        // The scroll over, something else is under the pointer.
+        session.input.send(.scroll(ScrollEvent(
+            display: display.id, position: position, deltaX: 0, deltaY: 0, isPrecise: true,
+            phase: .ended, momentumPhase: .none, layoutGeneration: generation
+        )))
+        #expect(isNudgeDue())
         try session.point(12, 20)
         session.input.send(.gesture(GestureEvent(kind: .magnify(0.1), phase: .began, display: display.id, position: position, layoutGeneration: generation)))
         #expect(!isNudgeDue())
@@ -328,7 +428,7 @@ private extension RemoteSession {
 
     /// Input sent by hand (`marionettectl`) may press a button the session does not know is down.
     @Test func rawInputCallsOffANudge() async throws {
-        let (session, _) = try await connect { $0.sessionTiming.pointerNudgeDelay = .seconds(10) }
+        let (session, _) = try await connect { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
         let core = try #require((session as? ARDSession)?.core)
         try session.point(10, 20)
         core.deliverRawInput([ClientMessage.pointerEvent(buttonMask: 1, x: 10, y: 20)])
@@ -349,7 +449,7 @@ private extension RemoteSession {
     @Test func aDisplayTooNarrowToNudgeAcrossIsNudgedAlongIt() async throws {
         var options = ScriptedMac.Options()
         options.width = 1
-        let (session, mac) = try await connect(options) { $0.sessionTiming.pointerNudgeDelay = .seconds(10) }
+        let (session, mac) = try await connect(options) { $0.sessionTiming.pointerNudgeDelays = [.seconds(10)] }
         let core = try #require((session as? ARDSession)?.core)
         try session.point(0, 20)
         let nudge = try #require(core.shared.withLock { $0.restingPointer?.nudge })
