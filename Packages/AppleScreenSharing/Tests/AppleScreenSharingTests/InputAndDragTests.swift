@@ -401,9 +401,17 @@ private extension RemoteSession {
 
     /// A page that loads, or an animation that ends, changes the cursor a while after the input.
     @Test func aPointerThatStaysPutIsNudgedAgainLater() async throws {
-        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [Self.delay, .milliseconds(150), .milliseconds(300)] }
+        let time = SteppedTime()
+        let (session, mac) = try await connect {
+            $0.sessionTiming.pointerNudgeDelays = [.seconds(1), .seconds(2), .seconds(3)]
+            $0.sessionTiming.pointerNudgeClock = time.nudgeClock
+        }
         try session.point(10, 20)
-        await until("all three nudges") { mac.inputTraffic.count >= 7 }
+        await until("the move") { mac.inputTraffic.count == 1 }
+        for nudge in 1...3 {
+            time.advance(by: .seconds(1))
+            await until("nudge \(nudge)") { mac.inputTraffic.count >= 1 + 2 * nudge }
+        }
         let core = try #require((session as? ARDSession)?.core)
         await until("the end of the nudges") { core.shared.withLock { $0.restingPointer == nil && $0.pointerNudge == nil } }
         #expect(mac.inputTraffic.count == 7)
@@ -449,13 +457,20 @@ private extension RemoteSession {
     /// The Mac shows it again for the move, but on a slow connection says so only after the first
     /// nudge was due.
     @Test func aHiddenCursorIsNudgedOnceItIsBack() async throws {
-        let (session, mac) = try await connect { $0.sessionTiming.pointerNudgeDelays = [Self.delay, .milliseconds(400)] }
+        let time = SteppedTime()
+        let (session, mac) = try await connect {
+            $0.sessionTiming.pointerNudgeDelays = [.seconds(1), .seconds(2)]
+            $0.sessionTiming.pointerNudgeClock = time.nudgeClock
+        }
         let core = try #require((session as? ARDSession)?.core)
         core.shared.withLock { $0.cursor.isVisible = false }
         try session.point(10, 20)
+        await until("the move") { mac.inputTraffic.count == 1 }
+        time.advance(by: .seconds(1))
         await until("the first nudge to be passed over") { core.shared.withLock { $0.restingPointer?.due.count } == 1 }
         #expect(mac.inputTraffic == [.pointer(mask: 0, x: 10, y: 20)])
         core.shared.withLock { $0.cursor.isVisible = true }
+        time.advance(by: .seconds(1))
         await until("the second nudge") { mac.inputTraffic.count >= 3 }
         await session.disconnect()
     }

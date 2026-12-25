@@ -109,11 +109,19 @@ struct SessionTiming: Sendable {
     /// After a button is let go no nudge comes sooner than this: longer than a Mac's default double
     /// click interval (0.5 s), as a move between the clicks would change what they do.
     var pointerNudgeDelayAfterClick: Duration = .milliseconds(600)
+    /// What the nudges are timed by.
+    var pointerNudgeClock = PointerNudgeClock()
     /// How long the Mac may take to name the folder under a dropped drag of files. It answers
     /// within a quarter of a second when it answers at all.
     var dropAnswerLimit: Duration = .seconds(3)
     /// Debug builds only: where secret keys are logged (see `AppleScreenSharingBackend.keyLog`).
     var keyLog: (@Sendable (String) -> Void)?
+}
+
+/// The time a pointer at rest is nudged by; tests put it forward by hand.
+struct PointerNudgeClock: Sendable {
+    var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    var sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void = { try await ContinuousClock().sleep(until: $0) }
 }
 
 /// Where a display sits in what the Mac addresses pointer events in.
@@ -530,7 +538,7 @@ final class ARDSessionCore: Sendable, InputSink {
                 } else if moved || isRelease {
                     // The click that just ended may be the first of two, also when the finger moves
                     // a little after it.
-                    if isRelease { shared.lastRelease = .now }
+                    if isRelease { shared.lastRelease = timing.pointerNudgeClock.now() }
                     restPointer(on: pointer.display, &shared)
                 }
                 if !shared.cursor.isCompositedInFrames, let placement = shared.placements[pointer.display] {
@@ -757,7 +765,7 @@ final class ARDSessionCore: Sendable, InputSink {
               shared.lastPointerGeneration == shared.layout.generation,
               let nudge = Self.nudge(from: shared.lastPointer, on: display, in: shared)
         else { return }
-        let now = ContinuousClock.now
+        let now = timing.pointerNudgeClock.now()
         let earliest = shared.lastRelease.map { $0 + timing.pointerNudgeDelayAfterClick } ?? now
         shared.restingPointer = RestingPointer(
             at: shared.lastPointer, nudge: nudge, layoutGeneration: shared.layout.generation,
@@ -789,10 +797,10 @@ final class ARDSessionCore: Sendable, InputSink {
             if waiting.wake <= first { return }
             waiting.task.cancel()
         }
-        let task = Task { [weak self] in
+        let task = Task { [weak self, sleep = timing.pointerNudgeClock.sleep] in
             var wake = first
             while true {
-                try? await ContinuousClock().sleep(until: wake)
+                try? await sleep(wake)
                 guard let self, let next = self.nudgeRestingPointer() else { return }
                 wake = next
             }
@@ -818,7 +826,7 @@ final class ARDSessionCore: Sendable, InputSink {
 
     private func nudgeRestingPointer(_ shared: inout Shared) -> ContinuousClock.Instant? {
         guard let rest = shared.restingPointer, let due = rest.due.first else { return nil }
-        let now = ContinuousClock.now
+        let now = timing.pointerNudgeClock.now()
         // Newer input put it back.
         if due > now { return due }
         // A backed-up connection has moves waiting; the nudge follows them once it clears, or the
