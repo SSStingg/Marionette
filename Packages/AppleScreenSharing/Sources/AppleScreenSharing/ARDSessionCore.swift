@@ -184,6 +184,8 @@ final class ARDSessionCore: Sendable, InputSink {
         /// Its reports on every leg follow within a second.
         var lastAnswerAt: ContinuousClock.Instant?
         var isSecureInputActive: Bool?
+        /// The Mac's input source identifier, once it has said.
+        var inputSource: String?
         /// The Mac's own displays are asleep (status 5) rather than awake (status 6).
         var areRemoteDisplaysAsleep = false
         /// The Mac said it takes no input from this viewer (status 10) and has not said otherwise since.
@@ -438,6 +440,10 @@ final class ARDSessionCore: Sendable, InputSink {
                     let slot = identity ?? Keysym.forEvent(key, style: keyStyle).map(KeyIdentity.symbol)
                     guard let slot, let keysym = shared.keysDown.removeValue(forKey: slot) else { return }
                     messages.append(keyMessage(keysym: keysym, isDown: false, &shared))
+                }
+            case .text(let text) where keyStyle == .mac:
+                for stroke in MacTyping.strokes(for: text, inputSource: shared.inputSource, held: Array(shared.keysDown.values)) {
+                    messages.append(keyMessage(keysym: stroke.keysym, isDown: stroke.isDown, &shared))
                 }
             case .text(let text):
                 for keysym in text.flatMap({ X11Keysym.keysyms(for: $0, style: keyStyle) }) {

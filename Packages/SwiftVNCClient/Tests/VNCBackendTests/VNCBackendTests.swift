@@ -390,6 +390,10 @@ private func until(_ what: String, timeout: Duration = .seconds(5), _ condition:
         await until("the emoji") { server.recorded.withLock { $0.keys.count >= 6 } }
         #expect(server.recorded.withLock { $0.keys }.dropFirst(2).map(\.keysym) == [0x0100_d83d, 0x0100_d83d, 0x0100_dc4d, 0x0100_dc4d])
         #expect(server.recorded.withLock { $0.pointers }.map(\.mask) == [4, 2])
+        // A Mac adds no Shift key of its own to a character that takes one.
+        session.input.send(.text("!"))
+        await until("the symbol") { server.recorded.withLock { $0.keys.count >= 10 } }
+        #expect(server.recorded.withLock { $0.keys }.dropFirst(6).map(\.keysym) == [X11Keysym.shiftLeft, 0x21, 0x21, X11Keysym.shiftLeft])
         await session.disconnect()
     }
 

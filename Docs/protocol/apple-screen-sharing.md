@@ -613,6 +613,14 @@ Keys are X11 keysyms in `KeyEvent` (`0x04`) or inside `0x10` blocks.
   keysyms instead.)
 - Keysyms are typed as the characters they name, so dead keys do not compose: Option-E then E gives
   "ee", not "é".
+- **The Mac posts no modifier keys of its own.** For a keysym that takes Shift or Option it finds the
+  key in its current layout and sets the flag on that key's event, with no `flagsChanged` event and
+  no device-dependent bit: "!" is key 18 with Shift in its flags. Apps that read characters type it
+  right; one that passes key codes on, as Screen Sharing on that Mac does, is left with "1". With
+  `Shift_L` or `Meta_L` sent around the keysym the events are those of a real keyboard. A modifier
+  the layout does not need is ignored: Shift around "{" on the German layout still gives Option-8.
+- Encoding `0x455` names the Mac's input source (`com.apple.keylayout.German`): a `u16` length, then a
+  `u16` version, a `u32` whose bit 0 means secure input is on, and the identifier with a `u16` length.
 - Typed text with quotes, `&` and non-ASCII letters arrives intact; Return, ⌘N, ⌘Q and ⌘⇧3 act.
 
 ### Pointer

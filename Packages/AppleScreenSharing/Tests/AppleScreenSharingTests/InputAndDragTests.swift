@@ -78,6 +78,32 @@ private extension RemoteSession {
         await session.disconnect()
     }
 
+    /// The Mac adds no Shift of its own, and an app there that passes keys on would type "1".
+    @Test func aTypedSymbolComesWithItsShiftKey() async throws {
+        let (session, mac) = try await connect()
+        session.input.send(.text("!"))
+        await until("the input") { mac.sealedInput.count >= 4 }
+        #expect(mac.sealedInput.map(\.event) == [
+            .key(keysym: 0xffe1, isDown: true), .key(keysym: 0x21, isDown: true), .key(keysym: 0x21, isDown: false), .key(keysym: 0xffe1, isDown: false),
+        ])
+        await session.disconnect()
+    }
+
+    /// wayshare reads Meta as Command and takes an emoji whole.
+    @Test func textForAServerThatIsNoMacGoesWithoutModifiers() async throws {
+        var options = ScriptedMac.Options()
+        options.isWayshare = true
+        options.securityTypes = [36]
+        let (session, mac) = try await connect(options)
+        session.input.send(.text("€👍"))
+        await until("the input") { mac.inputTraffic.count >= 4 }
+        #expect(mac.inputTraffic == [
+            .key(keysym: 0x0100_20ac, isDown: true), .key(keysym: 0x0100_20ac, isDown: false),
+            .key(keysym: 0x0101_f44d, isDown: true), .key(keysym: 0x0101_f44d, isDown: false),
+        ])
+        await session.disconnect()
+    }
+
     /// Each event says how long ago the one before it was sent, in microseconds. A Mac sent no
     /// click count tells a double click from two clicks by these times.
     @Test func eachEventCarriesTheTimeSinceTheOneBefore() async throws {

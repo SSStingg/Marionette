@@ -456,6 +456,11 @@ final class VNCSessionCore: Sendable, InputSink {
                     guard let keysym else { return nil }
                     actions.append { $0.sendKey(keysym: keysym, isDown: false) }
                 }
+            case .text(let text) where shared.keyStyle == .mac:
+                // Plain VNC does not say which layout the Mac has.
+                for stroke in MacTyping.strokes(for: text, inputSource: nil, held: Array(shared.keysDown.values)) {
+                    actions.append { $0.sendKey(keysym: stroke.keysym, isDown: stroke.isDown) }
+                }
             case .text(let text):
                 for keysym in text.flatMap({ X11Keysym.keysyms(for: $0, style: shared.keyStyle) }) {
                     actions.append { $0.sendKey(keysym: keysym, isDown: true) }
