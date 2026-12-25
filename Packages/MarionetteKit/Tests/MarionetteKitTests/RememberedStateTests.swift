@@ -111,6 +111,26 @@ import Testing
         model.disconnect()
     }
 
+    /// Only the camera takes room from the picture, and the remote display: not the bars, which come
+    /// and go, nor the home indicator.
+    @Test(arguments: [true, false]) func thePictureStaysClearOfTheCameraIfSettingsSaysSo(avoidsCamera: Bool) async throws {
+        var fixture = try Fixture()
+        fixture.computer.display = .fitToDevice
+        var preferences = SessionPreferences()
+        preferences.avoidsCamera = avoidsCamera
+        preferences.save(to: fixture.defaults)
+        let model = fixture.makeModel()
+        let bars = ViewInsets(top: 80, left: 60, bottom: 20, right: 60)
+        let camera = ViewRect(x: 1316, y: 400, width: 40, height: 130)
+        model.stageLayoutChanged(size: CGSize(width: 1376, height: 1032), safeArea: bars, cameras: [camera], deviceScale: 2)
+        model.start()
+        try await waitUntil { model.phase == .connected && !model.layout.displays.isEmpty }
+        let width = avoidsCamera ? 1316 : 1376
+        #expect(model.selectedDisplay?.pixelSize == PixelSize(width: width * 2, height: 1032 * 2))
+        #expect(model.uiState.viewport.contentFrame == ViewRect(x: 0, y: 0, width: Double(width), height: 1032))
+        model.disconnect()
+    }
+
     /// The size asked for while connecting is the one asked for once the Mac has given its limits.
     @Test func aPhoneHeldUprightGetsItsLargerTextDisplayAtTheFirstRequest() async throws {
         var fixture = try Fixture()

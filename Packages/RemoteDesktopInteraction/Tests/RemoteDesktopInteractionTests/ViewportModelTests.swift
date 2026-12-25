@@ -443,4 +443,21 @@ private func isFinite(_ model: ViewportModel) -> Bool {
         model.pan(by: ViewVector(dx: -5, dy: 0))
         #expect(copy != model)
     }
+
+    @Test func aCameraIsClearedAtTheEdgeItIsNearestTo() {
+        let phone = ViewSize(width: 402, height: 874)
+        #expect(ViewInsets.clearing([ViewRect(x: 138, y: 14, width: 126, height: 37)], in: phone) == ViewInsets(top: 51))
+        let side = ViewSize(width: 874, height: 402)
+        #expect(ViewInsets.clearing([ViewRect(x: 14, y: 138, width: 37, height: 126)], in: side) == ViewInsets(left: 51))
+        #expect(ViewInsets.clearing([ViewRect(x: 823, y: 138, width: 37, height: 126)], in: side) == ViewInsets(right: 51))
+        #expect(ViewInsets.clearing([], in: phone) == .zero)
+    }
+
+    /// A closed iPhone Duo's camera is in a corner. The column around it grows with the toolbars.
+    @Test(arguments: [82.0, 174, 216]) func aCameraInACornerIsClearedAtTheSide(column: Double) {
+        let upright = [ViewRect(x: 382, y: 0, width: 84, height: column), ViewRect(x: 400, y: 29, width: 37, height: 37)]
+        #expect(ViewInsets.clearing(upright, in: ViewSize(width: 466, height: 678)) == ViewInsets(right: 66))
+        let turned = [ViewRect(x: 29, y: 29, width: 37, height: 37), ViewRect(x: 0, y: 0, width: 84, height: column)]
+        #expect(ViewInsets.clearing(turned, in: ViewSize(width: 678, height: 466)) == ViewInsets(left: 66))
+    }
 }

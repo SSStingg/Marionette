@@ -1232,15 +1232,19 @@ public final class SessionModel: Identifiable {
     }
 
     /// The stage view's geometry, in its own coordinate space.
-    public func stageLayoutChanged(size: CGSize, safeArea: ViewInsets, deviceScale: Double) {
+    ///
+    /// - Parameter cameras: Where a camera covers the view.
+    public func stageLayoutChanged(size: CGSize, safeArea: ViewInsets, cameras: [ViewRect] = [], deviceScale: Double) {
         var viewport = uiState.viewport
         stageSafeArea = safeArea
         viewport.viewSize = ViewSize(width: size.width, height: size.height)
-        // The picture has the whole screen, under the camera and to every edge, in full screen or
-        // not: out of full screen the bars and the home indicator are laid over it (glass, as bars
-        // over content are), so that entering or leaving full screen changes neither the picture
-        // nor the size the remote display is asked to be.
-        viewport.safeAreaInsets = .zero
+        // The picture has the whole screen, to every edge, in full screen or not: out of full screen
+        // the bars and the home indicator are laid over it (glass, as bars over content are), so that
+        // entering or leaving full screen changes neither the picture nor the size the remote display
+        // is asked to be. A camera covers it for good, and is left out of it if Settings says so.
+        // Read each time: Settings opens in the library, with the session still there behind it.
+        let avoidsCamera = SessionPreferences(defaults: dependencies.defaults).avoidsCamera
+        viewport.safeAreaInsets = avoidsCamera ? .clearing(cameras, in: viewport.viewSize) : .zero
         viewport.deviceScale = deviceScale
         if viewport != uiState.viewport {
             uiState.viewport = viewport

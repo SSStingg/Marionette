@@ -172,6 +172,8 @@ public struct SessionPreferences: Sendable, Hashable {
     public var secondaryDisplayEdge: DisplayEdge = .right
     /// How much a display made to fit this device shows on it.
     public var displayZoom: DisplayZoom = .standard
+    /// The picture stays beside or below the camera rather than run under it.
+    public var avoidsCamera = false
     /// Return follows the login password when the paste control types it.
     public var pressesReturnAfterLoginPassword = false
 
@@ -194,6 +196,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let hdrKey = "session.hdr"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
     private static let displayZoomKey = "display.zoom"
+    private static let avoidsCameraKey = "display.avoidsCamera"
     private static let returnAfterLoginPasswordKey = "input.returnAfterLoginPassword"
 
     public init(defaults: UserDefaults) {
@@ -222,6 +225,7 @@ public struct SessionPreferences: Sendable, Hashable {
         if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
         if let raw = defaults.string(forKey: Self.secondaryDisplayEdgeKey), let edge = DisplayEdge(rawValue: raw) { secondaryDisplayEdge = edge }
         if let raw = defaults.string(forKey: Self.displayZoomKey), let zoom = DisplayZoom(rawValue: raw) { displayZoom = zoom }
+        avoidsCamera = defaults.bool(forKey: Self.avoidsCameraKey)
         pressesReturnAfterLoginPassword = defaults.bool(forKey: Self.returnAfterLoginPasswordKey)
     }
 
@@ -245,6 +249,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(isHDREnabled, forKey: Self.hdrKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
         defaults.set(displayZoom.rawValue, forKey: Self.displayZoomKey)
+        defaults.set(avoidsCamera, forKey: Self.avoidsCameraKey)
         defaults.set(pressesReturnAfterLoginPassword, forKey: Self.returnAfterLoginPasswordKey)
     }
 

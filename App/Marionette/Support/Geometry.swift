@@ -24,6 +24,12 @@ extension ViewInsets {
     }
 }
 
+extension ViewRect {
+    init(_ rect: CGRect) {
+        self.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+    }
+}
+
 extension CGRect {
     init(_ rect: ViewRect) {
         self.init(x: rect.x, y: rect.y, width: rect.width, height: rect.height)

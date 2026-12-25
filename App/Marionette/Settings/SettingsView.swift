@@ -56,6 +56,10 @@ struct SettingsView: View {
                     Text("Input")
                 }
                 Section {
+                    if CameraReader.isSupported {
+                        Toggle("Avoid Camera", isOn: $preferences.avoidsCamera)
+                            .accessibilityIdentifier("avoid-camera")
+                    }
                     Picker("Display Zoom", selection: $preferences.displayZoom) {
                         ForEach(DisplayZoom.allCases, id: \.self) { zoom in
                             Text(zoom.title).tag(zoom)
@@ -107,6 +111,7 @@ struct SettingsView: View {
                 stored.secondaryDisplayEdge = new.secondaryDisplayEdge
                 stored.clipboardMode = new.clipboardMode
                 stored.pressesReturnAfterLoginPassword = new.pressesReturnAfterLoginPassword
+                stored.avoidsCamera = new.avoidsCamera
                 stored.displayZoom = new.displayZoom
                 stored.save(to: environment.defaults)
             }
