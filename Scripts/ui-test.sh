@@ -102,35 +102,68 @@ fresh_simulator() {
     echo "$udid"
 }
 
-lock="${TMPDIR:-/tmp}/marionette-ui-test.lock"
-if ! mkdir "$lock" 2>/dev/null; then
-    echo "error: another UI test run holds $lock; remove it if no run is going" >&2
-    exit 1
-fi
 UTMCTL="/Applications/UTM.app/Contents/MacOS/utmctl"
-paused_vms=()
 DEVICEHUB="$(xcode-select -p)/../Applications/DeviceHub.app"
-devicehub_was_running=0
-pasteboard_sync=""
-cleanup() {
-    if [[ -n "$pasteboard_sync" ]]; then
-        if [[ "$pasteboard_sync" == "unset" ]]; then
+
+# Starts a virtual machine and makes sure that it runs: utmctl can report success for one that stays
+# stopped.
+start_vm() {
+    local vm="$1"
+    for _ in 1 2 3; do
+        "$UTMCTL" start "$vm" >/dev/null 2>&1 || true
+        for _ in $(seq 15); do
+            [[ "$("$UTMCTL" status "$vm" 2>/dev/null)" == "started" ]] && return 0
+            sleep 2
+        done
+    done
+    echo "warning: could not start $vm" >&2
+}
+
+# What has to be put back after a run is written down in the lock folder before it is changed, so
+# that the next run can do it for one that was killed.
+lock="${TMPDIR:-/tmp}/marionette-ui-test.lock"
+restore() {
+    if [[ -f "$lock/pasteboard-sync" ]]; then
+        local sync
+        sync="$(cat "$lock/pasteboard-sync")"
+        if [[ "$sync" == "unset" ]]; then
             defaults delete com.apple.dt.Devices pasteboardSyncEnabled 2>/dev/null || true
         else
-            defaults write com.apple.dt.Devices pasteboardSyncEnabled -bool "$pasteboard_sync"
-        fi
-        if [[ "$devicehub_was_running" -eq 1 ]]; then
-            echo "==> Opening DeviceHub again"
-            open -g "$DEVICEHUB" || echo "warning: could not open DeviceHub" >&2
+            defaults write com.apple.dt.Devices pasteboardSyncEnabled -bool "$sync"
         fi
     fi
-    for vm in ${paused_vms[@]+"${paused_vms[@]}"}; do
-        echo "==> Starting $vm again"
-        "$UTMCTL" start "$vm" >/dev/null 2>&1 || echo "warning: could not start $vm" >&2
-    done
-    rmdir "$lock"
+    if [[ -f "$lock/devicehub-was-running" ]]; then
+        echo "==> Opening DeviceHub again"
+        open -g "$DEVICEHUB" || echo "warning: could not open DeviceHub" >&2
+    fi
+    if [[ -f "$lock/paused-vms" ]]; then
+        while IFS= read -r vm <&3; do
+            echo "==> Starting $vm again"
+            start_vm "$vm"
+        done 3<"$lock/paused-vms"
+    fi
+    rm -f "$lock/pasteboard-sync" "$lock/devicehub-was-running" "$lock/paused-vms"
 }
-trap cleanup EXIT
+is_owned() {
+    local owner
+    owner="$(cat "$lock/pid" 2>/dev/null || true)"
+    [[ -z "$owner" ]] || ps -o command= -p "$owner" 2>/dev/null | grep -q "ui-test"
+}
+if ! mkdir "$lock" 2>/dev/null; then
+    # Of several runs that find a dead one's lock, the one that can make the inner folder takes it
+    # over; the others then find that it has an owner.
+    if is_owned || ! mkdir "$lock/taking-over" 2>/dev/null || is_owned; then
+        echo "error: another UI test run holds $lock; remove it if no run is going" >&2
+        exit 1
+    fi
+    echo $$ >"$lock/pid"
+    rmdir "$lock/taking-over"
+    echo "==> Putting back what a run that was killed had changed"
+    restore
+fi
+echo $$ >"$lock/pid"
+# A second signal must not cut the clean-up short.
+trap 'trap "" INT TERM HUP; restore; rm -f "$lock/pid"; rmdir "$lock"' EXIT
 
 # A virtual machine keeps all of its memory while it runs. One that can save its state (an Apple
 # virtual machine) is saved and stopped, and resumes where it was; one that cannot (QEMU with GPU
@@ -139,6 +172,7 @@ if [[ "$pause_vms" -eq 1 && -x "$UTMCTL" ]]; then
     while IFS= read -r vm; do
         [[ -n "$vm" ]] || continue
         echo "==> Stopping $vm for the run"
+        echo "$vm" >>"$lock/paused-vms"
         if "$UTMCTL" suspend --save-state "$vm" >/dev/null 2>&1; then
             "$UTMCTL" stop "$vm" >/dev/null
         else
@@ -148,7 +182,6 @@ if [[ "$pause_vms" -eq 1 && -x "$UTMCTL" ]]; then
                 sleep 5
             done
         fi
-        paused_vms+=("$vm")
     done < <("$UTMCTL" list | awk 'NR > 1 && $2 == "started" { $1 = ""; $2 = ""; sub(/^  /, ""); print }')
 fi
 
@@ -158,10 +191,10 @@ fi
 # clipboard. A running DeviceHub reads its setting only at launch, so it is quit for the run with
 # its sync turned off, and opened again with the setting restored afterwards. Quitting it shuts
 # down the simulators it was showing.
-pasteboard_sync="$(defaults read com.apple.dt.Devices pasteboardSyncEnabled 2>/dev/null || echo unset)"
+{ defaults read com.apple.dt.Devices pasteboardSyncEnabled 2>/dev/null || echo unset; } >"$lock/pasteboard-sync"
 if pgrep -xq DeviceHub; then
     echo "==> Quitting DeviceHub for the run: it syncs simulators' clipboards with this Mac's"
-    devicehub_was_running=1
+    touch "$lock/devicehub-was-running"
     osascript -e 'tell application id "com.apple.dt.Devices" to quit' >/dev/null
     for _ in $(seq 30); do pgrep -xq DeviceHub || break; sleep 1; done
     if pgrep -xq DeviceHub; then
