@@ -1,6 +1,7 @@
 // Copyright © 2026 Turing Software, LLC
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import MarionetteKit
 import SwiftUI
 import UIKit
 
@@ -55,7 +56,7 @@ struct ScreenHDRReader: UIViewRepresentable {
         /// reported to (a new session on the same screen), and the receivers ignore repeats.
         func report() {
             guard let screen = window?.windowScene?.screen else { return }
-            let showsHDR = screen.potentialEDRHeadroom > 1
+            let showsHDR = ExternalScreen.isHDR(potentialHeadroom: screen.potentialEDRHeadroom)
             if Self.tracing, showsHDR != reported {
                 print("marionette: screen \(Int(screen.bounds.width)) × \(Int(screen.bounds.height)) pt, \(window?.windowScene?.session.role.rawValue ?? "no scene"): EDR headroom \(screen.potentialEDRHeadroom) potential, \(screen.currentEDRHeadroom) now")
             }

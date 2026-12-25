@@ -44,4 +44,14 @@ public struct ExternalScreen: Sendable, Hashable {
         self.scale = scale
         self.showsHDR = showsHDR
     }
+
+    /// Whether a screen with this `UIScreen.potentialEDRHeadroom` is an HDR display.
+    ///
+    /// Headroom above 1 is not enough. A conventional backlit screen (an iPad Air's) offers up to 2,
+    /// taken from the backlight when its brightness is down, and pictures made for HDR look washed
+    /// out on it. HDR monitors have about 5, OLED iPhones 8 and XDR iPads 16 (WWDC21, "Explore HDR
+    /// rendering with EDR").
+    public static func isHDR(potentialHeadroom: Double) -> Bool {
+        potentialHeadroom > 2.1
+    }
 }
