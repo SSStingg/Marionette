@@ -183,6 +183,21 @@ func tap(at point: ViewPoint, time: Double = 1) -> [[TouchSample]] {
     ]
 }
 
+/// Real time, with a date that a test can move on.
+final class AdjustableClock: AppClock {
+    private let offset = Mutex(0.0)
+    var now: Date { Date() + offset.withLock { $0 } }
+    var uptime: Double { ProcessInfo.processInfo.systemUptime }
+
+    func advance(by seconds: Double) {
+        offset.withLock { $0 += seconds }
+    }
+
+    func sleep(for duration: Duration) async throws {
+        try await Task.sleep(for: duration)
+    }
+}
+
 /// Real time, counting the sleeps begun on it, so a test can tell that something is waiting.
 final class CountingClock: AppClock {
     private let count = Mutex(0)

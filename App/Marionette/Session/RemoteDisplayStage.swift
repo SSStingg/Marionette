@@ -283,8 +283,9 @@ private struct StageStatus: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Disconnect") { session.disconnect() }
+                Button("Cancel", role: .cancel) { session.disconnect() }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cancel-reconnect")
             }
         case .ended(let reason):
             dimmed {

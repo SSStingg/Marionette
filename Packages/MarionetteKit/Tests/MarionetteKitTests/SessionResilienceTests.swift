@@ -173,6 +173,38 @@ import Testing
         model.disconnect()
     }
 
+    /// Whether the session was ended when the background time ran out, or iOS suspended the app first.
+    @Test(arguments: [true, false]) func afterALongTimeAwayTheSessionDoesNotReconnectByItself(endedCleanly: Bool) async throws {
+        var fixture = try Fixture([fastScenario(), fastScenario()])
+        let clock = AdjustableClock()
+        fixture.clock = clock
+        let model = try await fixture.connectedModel()
+        toBackground(model)
+        if endedCleanly { await model.backgroundTimeExpired() }
+        clock.advance(by: SessionModel.reconnectLimit + 1)
+        toForeground(model)
+        #expect(model.phase == .ended(.userInitiated))
+        try await waitUntil { fixture.backend.sessions[0].state == .disconnected(.userInitiated) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.backend.attempts == 1)
+        model.reconnect()
+        try await waitUntil { model.phase == .connected }
+        model.disconnect()
+    }
+
+    @Test func aReconnectOnReturnCanBeCancelled() async throws {
+        var slow = fastScenario()
+        slow.phaseDelay = .seconds(10)
+        let fixture = try Fixture([fastScenario(), slow])
+        let model = try await fixture.connectedModel()
+        toBackground(model)
+        await model.backgroundTimeExpired()
+        toForeground(model)
+        #expect(model.phase == .reconnecting(attempt: 1))
+        model.disconnect()
+        #expect(model.phase == .closed)
+    }
+
     @Test func drawingStopsTheMomentTheAppResignsActive() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
