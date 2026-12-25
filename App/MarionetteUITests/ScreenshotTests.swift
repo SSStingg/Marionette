@@ -315,19 +315,16 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSettings() {
         capture("26-settings") { app in
-            app.buttons["computer-Studio Mac"].waitToExist()
-            if !app.buttons["Settings"].exists { app.buttons["More"].firstMatch.tap() }
-            app.buttons["Settings"].waitToExist().tap()
-            app.switches["natural-scrolling"].waitToExist()
+            app.openSettings()
         }
         capture("27-ssh-keys") { app in
-            libraryAction(app, "SSH Keys")
+            app.openSettingsPage("ssh-keys")
             app.buttons["New Key"].firstMatch.waitToExist().tap()
             app.buttons["Create"].waitToExist().tap()
             app.element("ssh-key-Ed25519 Key").waitToExist()
         }
         capture("27b-ssh-key-new") { app in
-            libraryAction(app, "SSH Keys")
+            app.openSettingsPage("ssh-keys")
             app.buttons["New Key"].firstMatch.waitToExist().tap()
             app.buttons["ssh-key-type"].waitToExist().tap()
             app.buttons["RSA"].waitToExist().tap()
@@ -335,7 +332,7 @@ final class ScreenshotTests: XCTestCase {
             app.switches["include-in-icloud"].waitToExist()
         }
         capture("27c-ssh-key-import") { app in
-            libraryAction(app, "SSH Keys")
+            app.openSettingsPage("ssh-keys")
             app.buttons["add-ssh-key"].waitToExist().tap()
             app.buttons["Import Existing Key"].waitToExist().tap()
             app.textViews["ssh-key-text"].waitToExist()
@@ -434,28 +431,11 @@ final class ScreenshotTests: XCTestCase {
 
     // MARK: Menus, secondary screens and less common states
 
-    /// Opens a library toolbar action, which a narrow bar keeps in its More menu.
-    @MainActor
-    private func libraryAction(_ app: XCUIApplication, _ title: String) {
-        app.buttons["computer-Studio Mac"].waitToExist()
-        if !app.buttons[title].exists { app.buttons["More"].firstMatch.tap() }
-        app.buttons[title].waitToExist().tap()
-    }
-
     @MainActor
     func testLibraryContextMenu() {
         capture("30-library-context-menu") { app in
             app.buttons["computer-Studio Mac"].waitToExist().press(forDuration: 1.0)
             app.buttons["Duplicate"].waitToExist()
-        }
-    }
-
-    @MainActor
-    func testLibraryMoreMenu() {
-        capture("31-library-more-menu") { app in
-            app.buttons["computer-Studio Mac"].waitToExist()
-            if app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
-            app.buttons["Settings"].waitToExist()
         }
     }
 
@@ -471,12 +451,12 @@ final class ScreenshotTests: XCTestCase {
             app.element("support-tip").waitToExist()
         }
         capture("59-support-us") { app in
-            libraryAction(app, "Support Us")
+            app.openSettingsPage("support-us")
             app.element("donation").waitToExist()
         }
         _ = try await store.buyProduct(identifier: "llc.turing.Marionette.one_time_donation")
         capture("60-support-us-donated") { app in
-            libraryAction(app, "Support Us")
+            app.openSettingsPage("support-us")
             app.element("support-thanks").waitToExist()
         }
     }
@@ -493,7 +473,10 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testHelp() {
         capture("33-help-turn-on-screen-sharing") { app in
-            libraryAction(app, "How to Turn On Screen Sharing")
+            app.buttons["computer-Studio Mac"].waitToExist()
+            app.buttons["Add Computer"].waitToExist().tap()
+            app.buttons["screen-sharing-help"].waitToExist().tap()
+            app.navigationBars["How to Turn On Screen Sharing"].waitToExist()
         }
     }
 
@@ -507,12 +490,12 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSettingsSubpages() {
         capture("35-ssh-keys-known-hosts") { app in
-            libraryAction(app, "SSH Keys")
+            app.openSettingsPage("ssh-keys")
             app.buttons["Known Hosts"].waitToExist().tap()
             app.staticTexts["No Known Hosts"].waitToExist()
         }
         capture("36-settings-licences") { app in
-            libraryAction(app, "Settings")
+            app.openSettings()
             let licences = app.buttons["Licences"]
             for _ in 0..<4 where !licences.isHittable { app.swipeUp() }
             licences.waitToExist().tap()

@@ -21,6 +21,7 @@ struct ComputerEditorView: View {
     @State private var showsAudio = false
     @State private var showsPasswordSecurity = false
     @State private var showsSSHKeys = false
+    @State private var showsHelp = false
     @State private var ownerCheck = OwnerCheck.unavailable
     @State private var confirmsDiscard = false
     @State private var confirmsDelete = false
@@ -57,6 +58,13 @@ struct ComputerEditorView: View {
                         if model.hasChanges { confirmsDiscard = true } else { onFinish(nil) }
                     }
                 }
+                if model.isNew {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("How to Turn On Screen Sharing", systemImage: "questionmark") { showsHelp = true }
+                            .accessibilityIdentifier("screen-sharing-help")
+                    }
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     ConfirmButton(model.isNew ? "Add" : "Save") {
                         Task { if let saved = await model.save() { onFinish(saved) } }
@@ -75,6 +83,9 @@ struct ComputerEditorView: View {
                 Button("OK", role: .cancel) {}
             } message: { problem in
                 Text(problem)
+            }
+            .sheet(isPresented: $showsHelp) {
+                HelpSheet(topic: .enableScreenSharing)
             }
             .sheet(isPresented: $showsSSHKeys, onDismiss: reloadKeys) {
                 SSHKeysView(store: sshKeys, hostKeys: hostKeys, owner: model.owner)
