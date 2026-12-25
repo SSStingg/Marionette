@@ -124,7 +124,9 @@ import Testing
         let again = try #require(library.editor(for: saved.id))
         #expect(again.password == "secret")
         #expect(!again.hasChanges)
+        #expect(again.title == "studio-mac.local")
         again.configuration.name = "Studio"
+        #expect(again.title == "Studio")
         again.password = ""
         #expect(again.hasChanges)
         await again.save()

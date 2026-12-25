@@ -96,7 +96,7 @@ public final class ComputerEditorModel: Identifiable {
 
     // MARK: Derived state
 
-    public var title: String { isNew ? String(localized: "New Computer", bundle: #bundle) : String(localized: "Edit Computer", bundle: #bundle) }
+    public var title: String { isNew ? String(localized: "New Computer", bundle: #bundle) : configuration.displayName }
 
     /// The name shown as the placeholder when the Name field is empty.
     public var namePlaceholder: String {
