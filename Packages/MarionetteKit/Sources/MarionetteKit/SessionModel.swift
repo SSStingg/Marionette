@@ -2154,7 +2154,8 @@ public final class SessionModel: Identifiable {
     public var hasLoginPassword: Bool { acceptsInput && !isOnFallbackRung && prompts.hasLoginPassword }
 
     /// Types the computer's own password at the remote machine: the one sent when signing in, else
-    /// the saved one. The device owner is asked first if the password requires them.
+    /// the saved one. The device owner is asked first if the password requires them. Return follows
+    /// it if Settings says so.
     public func pasteLoginPassword() {
         guard hasLoginPassword else { return }
         let token = attempt
@@ -2162,6 +2163,8 @@ public final class SessionModel: Identifiable {
             guard let password = await self?.prompts.loginPassword() else { return }
             guard let self, self.attempt == token else { return }
             self.typePassword(password)
+            // As it is now: Settings can be open in a window beside this session.
+            if SessionPreferences(defaults: self.dependencies.defaults).pressesReturnAfterLoginPassword { self.pressKey(.returnOrEnter) }
         }
     }
 

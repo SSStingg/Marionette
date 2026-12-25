@@ -60,6 +60,26 @@ import Testing
         model.disconnect()
     }
 
+    @Test func returnFollowsTheLoginPasswordOnlyIfSettingsSaysSo() async throws {
+        for isOn in [false, true] {
+            let fixture = try Fixture()
+            var preferences = SessionPreferences(defaults: fixture.defaults)
+            #expect(!preferences.pressesReturnAfterLoginPassword)
+            let model = try await fixture.connectedModel()
+            // Changed in Settings while the session is open.
+            preferences.pressesReturnAfterLoginPassword = isOn
+            preferences.save(to: fixture.defaults)
+            let session = fixture.backend.sessions[0]
+            model.pasteLoginPassword()
+            try await waitUntil { text(sentTo: session) == "demo" }
+            #expect(session.receivedInput.compactMap(\.key).map(\.key) == (isOn ? [.returnOrEnter, .returnOrEnter] : []))
+            // Any other password is typed as it is.
+            model.typePassword("other")
+            #expect(session.receivedInput.last == .text("other"))
+            model.disconnect()
+        }
+    }
+
     @Test func aPasswordTypedAtSignInAndNotSavedIsTheLoginPassword() async throws {
         let fixture = try Fixture(savePassword: false)
         let model = fixture.makeModel()

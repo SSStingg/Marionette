@@ -160,6 +160,8 @@ public struct SessionPreferences: Sendable, Hashable {
     /// The side of Display 1 where a trackpad's pointer goes on to Display 2 (and of Display 2 to
     /// Display 3); it comes back across the opposite side.
     public var secondaryDisplayEdge: DisplayEdge = .right
+    /// Return follows the login password when the paste control types it.
+    public var pressesReturnAfterLoginPassword = false
 
     public static let pointerSpeedRange: ClosedRange<Double> = 0.5...2.0
 
@@ -179,6 +181,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let audioMutedKey = "session.audioMuted"
     private static let hdrKey = "session.hdr"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
+    private static let returnAfterLoginPasswordKey = "input.returnAfterLoginPassword"
 
     public init(defaults: UserDefaults) {
         if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
@@ -205,6 +208,7 @@ public struct SessionPreferences: Sendable, Hashable {
         isAudioMuted = defaults.bool(forKey: Self.audioMutedKey)
         if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
         if let raw = defaults.string(forKey: Self.secondaryDisplayEdgeKey), let edge = DisplayEdge(rawValue: raw) { secondaryDisplayEdge = edge }
+        pressesReturnAfterLoginPassword = defaults.bool(forKey: Self.returnAfterLoginPasswordKey)
     }
 
     public func save(to defaults: UserDefaults) {
@@ -226,6 +230,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(isAudioMuted, forKey: Self.audioMutedKey)
         defaults.set(isHDREnabled, forKey: Self.hdrKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
+        defaults.set(pressesReturnAfterLoginPassword, forKey: Self.returnAfterLoginPasswordKey)
     }
 
     public var gestureConfiguration: GestureConfiguration {

@@ -49,6 +49,8 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("secondary-display-edge")
+                    Toggle("Press Return After Login Password", isOn: $preferences.pressesReturnAfterLoginPassword)
+                        .accessibilityIdentifier("return-after-login-password")
                 } header: {
                     Text("Input")
                 }
@@ -91,6 +93,7 @@ struct SettingsView: View {
                 stored.pointerSpeed = new.pointerSpeed
                 stored.secondaryDisplayEdge = new.secondaryDisplayEdge
                 stored.clipboardMode = new.clipboardMode
+                stored.pressesReturnAfterLoginPassword = new.pressesReturnAfterLoginPassword
                 stored.save(to: environment.defaults)
             }
         }
