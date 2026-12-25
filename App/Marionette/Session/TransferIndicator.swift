@@ -4,16 +4,14 @@
 import SwiftUI
 import MarionetteKit
 
-/// File transfer progress on the control strip: a ring that fills as transfers go, and how many are
-/// left when there are several.
+/// File transfer progress over the remote display: a ring that fills as transfers go, and how many are
+/// left when there are several. Not in the toolbar, which can be hidden, and has no room to spare.
 ///
 /// Files dropped on or dragged from the remote display move without the Files sheet open, so this
 /// is where progress shows. It stays briefly after the last transfer to show the outcome; a tap
 /// opens Files.
 struct TransferIndicator: View {
     let activity: TransferQueue.Activity
-    /// Stacked, for the strip standing up as a column.
-    var vertical = false
     var action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,9 +50,8 @@ struct TransferIndicator: View {
     }
 
     var body: some View {
-        let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 5))
         Button(action: action) {
-            layout {
+            HStack(spacing: 5) {
                 ZStack {
                     Circle()
                         .stroke(.primary.opacity(0.25), lineWidth: 2.5)
@@ -76,7 +73,7 @@ struct TransferIndicator: View {
                         .foregroundStyle(.primary)
                 }
             }
-            .padding(vertical ? .vertical : .horizontal, 9)
+            .padding(.horizontal, 9)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.capsule)
         }
@@ -84,7 +81,6 @@ struct TransferIndicator: View {
         // A piece of a bar: it cannot grow with the text, so it is shown large while held instead.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer { Label(summary, systemImage: symbol) }
-        .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityLabel("File Transfers")
         .accessibilityValue(summary)
         .accessibilityHint("Opens Files")
@@ -95,5 +91,25 @@ struct TransferIndicator: View {
             if case .active = phase { return }
             AccessibilityNotification.Announcement(summary).post()
         }
+    }
+}
+
+/// The indicator while there is something to say. A view of its own so that progress, which changes
+/// many times a second, redraws only this.
+struct TransferOverlay: View {
+    let session: SessionModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let activity = session.transfers.activity {
+                TransferIndicator(activity: activity) { session.setFilesPresented(true) }
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: session.transfers.hasActivity)
+        // Like the bars, this floats over a picture whose surround is black.
+        .environment(\.colorScheme, .dark)
     }
 }

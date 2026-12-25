@@ -258,24 +258,24 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testSessionClipboardChanged() {
-        capture("28-session-paste-control-changed", autoConnect: true) { app in
+        capture("28-session-paste-control-changed", autoConnect: true, extra: XCUIApplication.pasteInToolbar) { app in
             waitForSession(app)
             // Let the simulated Mac's own copy land first; then copy something here.
             Thread.sleep(forTimeInterval: 2)
             UIPasteboard.general.string = "Copied on this device"
-            app.element("clipboard-changed").waitToExist()
+            app.clipboardNews.waitToExist()
         }
     }
 
     @MainActor
     func testSessionPasteMenu() {
-        capture("28b-session-paste-menu", autoConnect: true) { app in
+        capture("28b-session-paste-menu", autoConnect: true, extra: XCUIApplication.pasteInToolbar) { app in
             waitForSession(app)
             UIPasteboard.general.string = "Copied on this device"
             app.openPasteMenu()
             app.pasteMenuItem("Login Password").waitToExist()
         }
-        capture("28c-session-password-entry", autoConnect: true) { app in
+        capture("28c-session-password-entry", autoConnect: true, extra: XCUIApplication.pasteInToolbar) { app in
             waitForSession(app)
             app.openPasteMenu()
             app.pasteMenuItem("Password…").waitToExist().tap()
@@ -285,7 +285,7 @@ final class ScreenshotTests: XCTestCase {
         guard #available(iOS 27, *) else { return }
         // Emptied, so that what the app pastes is its own: the simulated Mac's copy.
         UIPasteboard.general.items = []
-        capture("28d-session-paste-tip", autoConnect: true) { app in
+        capture("28d-session-paste-tip", autoConnect: true, extra: XCUIApplication.pasteInToolbar) { app in
             waitForSession(app)
             app.waitForTheMacsCopy()
             app.showControls()
@@ -296,9 +296,9 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testHiddenControlsTip() {
-        capture("17b-session-hidden-controls-tip", scenario: "hp", autoConnect: true, extra: ["-session.controlsCollapsed", "YES"], settle: 1.5) { app in
+        capture("17b-session-hidden-controls-tip", scenario: "hp", autoConnect: true, extra: ["-session.fullScreen", "YES", "-session.controlsCollapsed", "YES"], settle: 1.5) { app in
             waitForSession(app)
-            app.staticTexts["Controls Are Hidden"].waitToExist()
+            app.staticTexts["Toolbar Button Is Hidden"].waitToExist()
         }
     }
 
@@ -340,11 +340,24 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testToolbarSettings() {
+        capture("16b-settings-toolbar") { app in
+            app.openSettings()
+            let row = app.buttons["toolbar-settings"]
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            row.waitToExist().tap()
+            let add = app.buttons["add-tool-files"]
+            for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+            add.waitToExist().tap()
+        }
+    }
+
+    @MainActor
     func testFiles() {
         capture("23-files", autoConnect: true) { app in
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist().tap()
-            app.buttons["open-files"].waitToExist().tap()
+            app.moreMenu.waitToExist().tap()
+            app.buttons["Files…"].waitToExist().tap()
             app.element("file-Documents").waitToExist().tap()
             app.element("file-Readme.txt").waitToExist().tap()
             app.element("transfer-Readme.txt").waitToExist()
@@ -355,8 +368,8 @@ final class ScreenshotTests: XCTestCase {
     func testFilesSendOnly() {
         capture("29-files-send-only", scenario: "files-send-only", autoConnect: true) { app in
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist().tap()
-            app.buttons["open-files"].waitToExist().tap()
+            app.moreMenu.waitToExist().tap()
+            app.buttons["Files…"].waitToExist().tap()
             app.element("files-send").waitToExist()
         }
     }
@@ -549,23 +562,20 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testSessionMenus() {
-        capture("43-session-title-menu", autoConnect: true) { app in
+        capture("43-session-connection-menu", autoConnect: true) { app in
             waitForSession(app)
-            let bar = app.navigationBars.firstMatch
-            let title = bar.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Studio Mac")).firstMatch
-            if title.exists { title.tap() } else { bar.staticTexts["Studio Mac"].firstMatch.waitToExist().tap() }
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Direct Connection")).firstMatch.waitToExist()
+            app.openConnectionMenu()
         }
         capture("44-session-more-menu", autoConnect: true) { app in
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist().tap()
-            app.buttons["open-files"].waitToExist()
+            app.moreMenu.waitToExist().tap()
+            app.buttons["Files…"].waitToExist()
         }
         // High Dynamic Range is available only on a screen that shows HDR.
         capture("44b-session-more-menu-hdr-screen", autoConnect: true, extra: ["-MarionetteHDRScreen"]) { app in
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist().tap()
-            app.descendants(matching: .any)["high-dynamic-range"].waitToExist()
+            app.moreMenu.waitToExist().tap()
+            app.descendants(matching: .any)["High Dynamic Range"].waitToExist()
         }
         capture("45-session-view-menu-two-displays", scenario: "two-displays", autoConnect: true) { app in
             waitForSession(app)
@@ -574,7 +584,7 @@ final class ScreenshotTests: XCTestCase {
         }
         capture("46-session-keyboard-shortcuts", autoConnect: true) { app in
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist().tap()
+            app.moreMenu.waitToExist().tap()
             app.buttons["Keyboard Shortcuts"].waitToExist().tap()
         }
     }
@@ -592,19 +602,14 @@ final class ScreenshotTests: XCTestCase {
             app.buttons["expand-controls"].waitToExist()
         }
         capture("55-session-controls-over-picture", scenario: "fit-to-device", autoConnect: true, settle: 3.0) { app in
-            // The Mac's display fills the screen, so the strip floats over the picture itself.
+            // The Mac's display fills the screen, so the toolbar floats over the picture itself.
             waitForSession(app)
             app.enterFullScreen()
         }
         capture("56-session-in-a-window", autoConnect: true, extra: ["-MarionetteWindowed"], settle: 2.5) { app in
             // As in an iPad window smaller than the screen: always full screen, at the window's size.
             waitForSession(app)
-            app.buttons["more-menu"].waitToExist()
-        }
-        capture("54-session-controls-folded", autoConnect: true, settle: 1.0) { app in
-            waitForSession(app)
-            app.buttons["collapse-controls"].waitToExist().tap()
-            app.buttons["expand-controls"].waitToExist()
+            app.moreMenu.waitToExist()
         }
     }
 
@@ -680,8 +685,6 @@ final class ScreenshotTests: XCTestCase {
         capture("20-session-docked-trackpad-simulated-fold", autoConnect: true, extra: ["-MarionetteFoldOverride", "docked"]) { app in
             waitForSession(app)
             app.element("simulated-fold-label").waitToExist()
-            // The strip is left open to show its controls.
-            app.showControls()
             app.buttons["input-panel"].waitToExist().tap()
             XCTAssertTrue(app.element("mac-keyboard").waitForNonExistence(timeout: 5))
             app.element("deck-trackpad").waitToExist()

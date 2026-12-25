@@ -57,8 +57,8 @@ enum AppShortcut {
     @MainActor
     static func perform(_ key: UIKey, in session: SessionModel) {
         switch key.keyCode {
-        case .keyboardF: session.setFullScreen(!session.uiState.isFullScreen)
-        case .keyboardH: session.setControlsCollapsed(!session.uiState.areControlsCollapsed)
+        case .keyboardF: session.changeFullScreen(!session.uiState.isFullScreen)
+        case .keyboardH: session.setControlsCollapsed(session.uiState.showsToolbar)
         case .keyboardT: session.toggleInputMode()
         case .keyboardK: session.toggleInputPanel()
         case .keyboardO: session.setFilesPresented(true)
@@ -97,11 +97,12 @@ struct MarionetteCommands: Commands {
             Group {
             // Toggles with one fixed title each: a checkmark says the state, and a menu this narrow
             // keeps every title on one line.
-            Toggle("Full Screen", isOn: Binding(get: { session?.uiState.isFullScreen == true }, set: { session?.setFullScreen($0) }))
+            Toggle("Full Screen", isOn: Binding(get: { session?.uiState.isFullScreen == true }, set: { session?.changeFullScreen($0) }))
                 .keyboardShortcut(KeyEquivalent(AppShortcut.fullScreen), modifiers: AppShortcut.modifiers)
                 .disabled(session == nil || session?.uiState.isWindowed == true)
-            Toggle("Show Controls", isOn: Binding(get: { session?.uiState.areControlsCollapsed == false }, set: { session?.setControlsCollapsed(!$0) }))
+            Toggle("Show Toolbar", isOn: Binding(get: { session?.uiState.showsToolbar == true }, set: { session?.setControlsCollapsed(!$0) }))
                 .keyboardShortcut(KeyEquivalent(AppShortcut.controls), modifiers: AppShortcut.modifiers)
+                .disabled(session == nil)
             Divider()
             // A checkmark on the current choice; the switching shortcut sits beside the choice it
             // would make.

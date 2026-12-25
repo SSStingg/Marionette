@@ -20,9 +20,9 @@ When the system offers no API for something, leave the feature out; do not work 
   `NavigationStack` with an inline title, and `ConfirmButton` (✓) and `CancelButton` (✕) in
   `.confirmationAction` and `.cancellationAction`.
   A sheet with unsaved changes disables interactive dismissal and asks before discarding.
-- **Toolbars.** Primary actions go in `.topBarTrailing`, the rest in `.secondaryAction`; session
-  details live in the title menu. The iPad menu bar (`MarionetteCommands`) and the session's control
-  strip offer the same commands.
+- **Toolbars.** Primary actions go in `.topBarTrailing`, the rest in `.secondaryAction`. A
+  session's controls are all in its toolbar (`SessionToolbar`), and what the user has not put in the
+  bar is in its More menu. The iPad menu bar (`MarionetteCommands`) offers the same commands.
 - **Glass** is for floating chrome only. Content surfaces, such as key caps and the input deck, are
   opaque. Chrome laid over the remote picture uses the dark colour scheme.
 - **iPhone Duo.** Only `SessionArrangement` and `FoldContext` touch fold APIs, behind

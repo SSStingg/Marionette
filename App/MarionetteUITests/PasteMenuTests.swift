@@ -4,7 +4,7 @@
 import UIKit
 import XCTest
 
-/// The menu the control strip's paste glyph opens when held, and what its password items do.
+/// The menu the toolbar's paste control opens when held, and what its password items do.
 ///
 /// The system's password picker is another process's and cannot be driven from here: the field is
 /// typed into instead.
@@ -15,7 +15,7 @@ final class PasteMenuTests: XCTestCase {
 
     @MainActor
     private func connect() -> XCUIApplication {
-        let app = XCUIApplication.marionette(autoConnect: true)
+        let app = XCUIApplication.marionette(autoConnect: true, extra: XCUIApplication.pasteInToolbar)
         app.remoteDisplay.waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
         return app
@@ -42,7 +42,7 @@ final class PasteMenuTests: XCTestCase {
         app.pasteMenuItem("Password…").waitToExist().tap()
         let field = app.secureTextFields["password-entry-field"].waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "no keyboard focus"))
-        XCTAssertFalse(app.buttons["toolbar-paste"].exists, "the field stands in the strip's place")
+        XCTAssertFalse(app.buttons["toolbar-paste"].isEnabled, "it would paste past the field")
         field.typeText("hunter2\n")
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "1 passwords"), "\(app.remoteDisplay.value ?? "")")
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
@@ -56,6 +56,23 @@ final class PasteMenuTests: XCTestCase {
         XCTAssertTrue(app.buttons["toolbar-paste"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "has keyboard focus"))
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "1 passwords"))
+    }
+
+    /// Left out of the toolbar, both open as menus there: nothing has to be held.
+    @MainActor
+    func testPasteAndTheKeyboardAreMenusInTheMoreMenu() {
+        let app = XCUIApplication.marionette(autoConnect: true, extra: ["-session.toolbar", "(inputMode)"])
+        app.remoteDisplay.waitToExist()
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Paste"].firstMatch.waitToExist().tap()
+        app.pasteMenuItem("Login Password").waitToExist().tap()
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "1 passwords"), "\(app.remoteDisplay.value ?? "")")
+
+        app.moreMenu.waitToExist().tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "On-Screen Input")).firstMatch.waitToExist().tap()
+        app.buttons["Mac Keyboard"].firstMatch.waitToExist().tap()
+        app.element("mac-keyboard").waitToExist()
     }
 
     /// The glyph reads the clipboard in the press. On iOS 26.1 such a read, triggered by XCUITest,
@@ -72,6 +89,9 @@ final class PasteMenuTests: XCTestCase {
         app.buttons["toolbar-paste"].waitToExist().tap()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "1 clipboard sends"), "the paste itself still happens")
         XCTAssertTrue(tip.waitForExistence(timeout: 10))
+        let glyph = app.buttons["toolbar-paste"].frame
+        XCTAssertGreaterThan(tip.frame.minY, glyph.maxY, "the tip is under the glyph")
+        XCTAssertEqual(tip.frame.midX, glyph.midX, accuracy: 115)
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "has keyboard focus"), "the tip leaves the keyboard with the remote display")
 
         // Using the menu is what the tip asks for: it does not come back.

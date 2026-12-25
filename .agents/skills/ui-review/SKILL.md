@@ -22,7 +22,7 @@ loop.
 ## Making the change
 
 - Views stay thin: behaviour goes into `MarionetteKit` with a unit test, and the view calls it.
-- A command in the session's control strip has a twin in the iPad menu bar (`MarionetteCommands`).
+- A command in the session's toolbar has a twin in the iPad menu bar (`MarionetteCommands`).
   Change both.
 - Lay out for the narrowest case first: an iPhone in portrait, a closed iPhone Duo, an iPad window
   beside another app, and the largest accessibility text size.

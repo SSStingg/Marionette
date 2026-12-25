@@ -125,10 +125,10 @@ final class StoreScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 1.2)
     }
 
-    /// Takes the three pictures of the control strip: open, folded to its handle, and after the
+    /// Takes the three pictures of the toolbar: open, folded to its handle, and after the
     /// handle has faded.
     @MainActor
-    private func captureStrip(_ app: XCUIApplication, as name: String) {
+    private func captureToolbar(_ app: XCUIApplication, as name: String) {
         app.showControls()
         pointAtDocument(app)
         capture("\(name)-toolbar", settle: 0.8)
@@ -146,7 +146,7 @@ final class StoreScreenshots: XCTestCase {
         let app = openSession()
         turn(app, to: .landscapeLeft)
         print("STORE \(displayShape(app))")
-        captureStrip(app, as: "session-landscape")
+        captureToolbar(app, as: "session-landscape")
     }
 
     @MainActor
@@ -158,7 +158,7 @@ final class StoreScreenshots: XCTestCase {
         print("STORE \(displayShape(app))")
         // The picture moves to stay clear of the keyboard.
         Thread.sleep(forTimeInterval: 3)
-        captureStrip(app, as: "session-keyboard")
+        captureToolbar(app, as: "session-keyboard")
     }
 
     /// The laptop pose of a half-open iPhone Duo, which is set in DeviceHub before this runs: the

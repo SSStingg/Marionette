@@ -44,7 +44,7 @@ public final class SessionModel: Identifiable {
         public var downloadsDirectory: () -> URL = { FileManager.default.temporaryDirectory }
         /// How often the local clipboard's change count is looked at while connected.
         public var clipboardPollInterval: Duration = .seconds(1)
-        /// How long the handle of a collapsed control strip stays before it fades; `nil` keeps it.
+        /// How long the handle of a folded toolbar stays before it fades; `nil` keeps it.
         public var controlsHandleTimeout: Duration? = .seconds(4)
         /// Asks the device owner before protected secrets are used.
         public var owner: OwnerAuthentication = .simulated
@@ -219,7 +219,6 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored public private(set) var inputTally = InputTally()
     @ObservationIgnored private var stageSafeArea = ViewInsets.zero
     @ObservationIgnored private var stageCameras: [ViewRect] = []
-    @ObservationIgnored private var controlsCollapsedBeforeDocking: Bool?
     /// The panel shown before folding like a laptop; it comes back on unfolding, whatever the lower
     /// pane held meanwhile.
     @ObservationIgnored private var inputPanelBeforeDocking: InputPanel?
@@ -1129,24 +1128,18 @@ public final class SessionModel: Identifiable {
     }
 
     /// The layout docked the deck beside the remote display (a device folded like a laptop), or
-    /// stopped doing so. Docked, the control strip steps aside; it comes back the way it was.
+    /// stopped doing so.
     public func setDeckDocked(_ docked: Bool) {
         guard docked != uiState.isDeckDocked else { return }
         cancelGestures()
         uiState.isDeckDocked = docked
         if docked {
             setDeckOverlap(0)
-            controlsCollapsedBeforeDocking = uiState.areControlsCollapsed
-            collapseControls(true)
             inputPanelBeforeDocking = uiState.inputPanel
             // Read at each fold: the choice may have been made in another window since this one opened.
             let chosen = SessionPreferences(defaults: dependencies.defaults).dockedInputPanel
             uiState.inputPanel = chosen ?? panelForKeyboardControl.docked
         } else {
-            if let before = controlsCollapsedBeforeDocking {
-                controlsCollapsedBeforeDocking = nil
-                collapseControls(before)
-            }
             if let before = inputPanelBeforeDocking {
                 inputPanelBeforeDocking = nil
                 uiState.inputPanel = before
@@ -1163,6 +1156,7 @@ public final class SessionModel: Identifiable {
         guard !uiState.isWindowed, fullScreen != uiState.isFullScreen else { return }
         // The picture keeps its size: only the bars and the home indicator come and go over it.
         uiState.isFullScreen = fullScreen
+        showControlsHandle()
         savePreferences()
     }
 
@@ -1171,38 +1165,35 @@ public final class SessionModel: Identifiable {
     public func setWindowed(_ windowed: Bool) {
         guard windowed != uiState.isWindowed else { return }
         uiState.isWindowed = windowed
+        showControlsHandle()
     }
 
-    /// Folds the control strip into its handle, or opens it again. Kept for the next session.
+    /// Folds the toolbar into its handle, or opens it again. Kept across sessions.
     public func setControlsCollapsed(_ collapsed: Bool) {
-        // A choice made while docked is the user's own: it stays when the device unfolds.
-        if uiState.isDeckDocked { controlsCollapsedBeforeDocking = nil }
-        collapseControls(collapsed)
+        uiState.areControlsCollapsed = collapsed
+        showControlsHandle()
         savePreferences()
     }
 
-    private func collapseControls(_ collapsed: Bool) {
-        uiState.areControlsCollapsed = collapsed
-        uiState.isControlsHandleVisible = true
-        scheduleHandleFade()
+    /// A finger touched the screen: the handle of a folded toolbar shows itself again.
+    public func screenTouched() {
+        if !uiState.showsToolbar { showControlsHandle() }
     }
 
-    /// A finger touched the screen: the handle of a collapsed control strip shows itself again.
-    public func screenTouched() {
-        guard uiState.areControlsCollapsed else { return }
+    private func showControlsHandle() {
         if !uiState.isControlsHandleVisible { uiState.isControlsHandleVisible = true }
         scheduleHandleFade()
     }
 
-    /// The handle fades once the strip has been collapsed and the screen untouched for a while.
+    /// The handle fades once the toolbar has been folded away and the screen untouched for a while.
     private func scheduleHandleFade() {
         handleFadeTask?.cancel()
         handleFadeTask = nil
-        guard uiState.areControlsCollapsed, let timeout = dependencies.controlsHandleTimeout else { return }
+        guard !uiState.showsToolbar, let timeout = dependencies.controlsHandleTimeout else { return }
         let clock = dependencies.clock
         handleFadeTask = Task { [weak self] in
             try? await clock.sleep(for: timeout)
-            guard let self, !Task.isCancelled, self.uiState.areControlsCollapsed else { return }
+            guard let self, !Task.isCancelled, !self.uiState.showsToolbar else { return }
             self.uiState.isControlsHandleVisible = false
         }
     }
@@ -1253,10 +1244,11 @@ public final class SessionModel: Identifiable {
         }
     }
 
-    /// Settings opens in the library, with the session still there behind it: what says how large its
-    /// display is and where it goes applies at once.
+    /// Settings opens in the library, with the session still there behind it or in a window beside it:
+    /// what says how the session looks applies at once.
     public func displaySettingsChanged() {
         let settings = SessionPreferences(defaults: dependencies.defaults)
+        if settings.toolbarTools != uiState.toolbarTools { uiState.toolbarTools = settings.toolbarTools }
         if settings.avoidsCamera != inputPreferences.avoidsCamera {
             inputPreferences.avoidsCamera = settings.avoidsCamera
             let viewport = uiState.viewport
@@ -2441,8 +2433,7 @@ public final class SessionModel: Identifiable {
         if let shownInputPanel { preferences.lastInputPanel = shownInputPanel }
         if let dockedInputPanel { preferences.dockedInputPanel = dockedInputPanel }
         preferences.isFullScreen = uiState.isFullScreen
-        // Docking folds the strip away by itself; what is kept is what the user chose.
-        preferences.areControlsCollapsed = controlsCollapsedBeforeDocking ?? uiState.areControlsCollapsed
+        preferences.areControlsCollapsed = uiState.areControlsCollapsed
         preferences.accessoryPage = uiState.accessoryPage
         if uiState.zoomMode != .free { preferences.zoomMode = uiState.zoomMode }
         preferences.isAudioMuted = isAudioMuted

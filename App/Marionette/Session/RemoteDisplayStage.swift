@@ -4,6 +4,7 @@
 import RemoteDesktopCore
 import RemoteDesktopInteraction
 import SwiftUI
+import TipKit
 import MarionetteKit
 
 /// The remote display: the Metal surface, the view that captures input over it, and status.
@@ -83,20 +84,12 @@ struct RemoteDisplayStage: View {
                     .transition(.opacity)
                 }
             }
-            // Laid out against the whole screen, so the strip can sit just above whatever is at the
-            // bottom: the keyboard, the deck, or nothing.
+            // Laid out against the whole screen, so it can sit just above whatever is at the bottom: the
+            // keyboard, the deck, or nothing.
             .overlay(alignment: .bottom) {
                 VerticalBarEdgeReader { edge in
                     if session.uiState.isPasswordEntryPresented {
                         PasswordEntryBar(
-                            session: session,
-                            bottomInset: insets.bottom,
-                            leadingInset: insets.leading,
-                            trailingInset: insets.trailing,
-                            barEdge: edge
-                        )
-                    } else {
-                        ControlStrip(
                             session: session,
                             bottomInset: insets.bottom,
                             leadingInset: insets.leading,
@@ -110,11 +103,17 @@ struct RemoteDisplayStage: View {
             .overlay(alignment: .bottom) {
                 if !session.composedText.isEmpty {
                     ComposedText(text: session.composedText)
-                        // Above the control strip, which stands on the keyboard.
-                        .padding(.bottom, session.uiState.bottomObstruction + 64)
+                        .padding(.bottom, session.uiState.bottomObstruction + 12)
                         .padding(.horizontal)
                         .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
                 }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                TransferOverlay(session: session)
+                    .padding(.bottom, max(session.uiState.bottomObstruction + 8, insets.bottom + 4, 16))
+                    .padding(.trailing, max(insets.trailing, 16))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
             }
             .onChange(of: metrics, initial: true) { _, new in
                 // Without it, a zoomed picture at the camera's edge would move under the camera.
@@ -131,9 +130,9 @@ struct RemoteDisplayStage: View {
             if let banner = session.banner, session.fileDrags.remoteDrag == nil {
                 SessionBannerView(banner: banner) { session.dismissBanner() }
                     .padding(.horizontal)
-                    // A window smaller than the screen has the system's window controls in its
-                    // top corner; the notice sits below them.
-                    .padding(.top, session.uiState.isWindowed ? 44 : 8)
+                    // With the bar gone, its button is in the top corner, and in a window smaller than
+                    // the screen the system's window controls are too; the notice sits below them.
+                    .padding(.top, session.uiState.showsFullScreen && !session.uiState.showsToolbar ? 56 : 8)
                     // Like the bars, this floats over a picture whose surround is black.
                     .environment(\.colorScheme, .dark)
             }

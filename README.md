@@ -12,7 +12,7 @@ mode, and works with any VNC server as a fallback.
   <img src="Docs/images/duo-library.jpg" width="49%"
        alt="The library on an open iPhone Duo: three saved Macs, and two more found on the network">
   <img src="Docs/images/duo-session.jpg" width="49%"
-       alt="A Mac's desktop filling an open iPhone Duo, with the control strip down one side">
+       alt="A Mac's desktop filling an open iPhone Duo, with the toolbar down one side">
 </p>
 <p align="center">
   <img src="Docs/images/duo-keyboard.jpg" width="30%"

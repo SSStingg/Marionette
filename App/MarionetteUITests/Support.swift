@@ -19,6 +19,10 @@ extension XCUIApplication {
         return app
     }
 
+    /// Launch arguments for a toolbar with Paste in it, which an upright iPhone has no room for beside
+    /// the tools it starts with.
+    static let pasteInToolbar = ["-session.toolbar", "(inputMode, paste, inputPanel)"]
+
     /// An element by accessibility identifier, whatever its type.
     func element(_ identifier: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
@@ -49,11 +53,43 @@ extension XCUIApplication {
         }
     }
 
-    /// Opens the session's View menu, a submenu of More on the control strip.
+    /// The session toolbar's More menu. It is the system's, which names it, one way in a bar across
+    /// the screen and another in the column of a closed iPhone Duo. With the toolbar folded away this
+    /// is the library's, behind the session.
+    var moreMenu: XCUIElement { buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", "OverflowBarButtonItem")).firstMatch }
+
+    /// What leads the toolbar for as long as it shows.
+    var leaveButton: XCUIElement { buttons["close-session"].firstMatch }
+
+    /// One of the toolbar's tools, by its title: in the More menu, which is opened for one that has no
+    /// room in the bar, the system drops accessibility identifiers (iOS 27.0).
+    func tool(_ title: String) -> XCUIElement {
+        let tool = buttons[title].firstMatch
+        // It may be in the More menu, open since the last one: that is in front of the toolbar.
+        if tool.exists { return tool }
+        showControls()
+        if !tool.exists { moreMenu.tap() }
+        return tool.waitToExist()
+    }
+
+    /// Disconnect in the open More menu, not the bar's own.
+    var disconnectInMenu: XCUIElement {
+        buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Disconnect", "close-session")).firstMatch
+    }
+
+    /// Opens what the More menu says about the connection.
+    func openConnectionMenu() {
+        showControls()
+        moreMenu.waitToExist().tap()
+        buttons["Connection"].waitToExist().tap()
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Direct Connection")).firstMatch.waitToExist()
+    }
+
+    /// Opens the session's View menu, a submenu of More.
     func openViewMenu() {
         showControls()
-        buttons["more-menu"].waitToExist().tap()
-        buttons["view-menu"].waitToExist().tap()
+        moreMenu.waitToExist().tap()
+        buttons["View"].waitToExist().tap()
     }
 
     /// Shows the other display in a window of its own, from the View menu (iPad).
@@ -64,8 +100,8 @@ extension XCUIApplication {
         buttons["Show Other Display in New Window"].waitToExist().tap()
     }
 
-    /// Opens the control strip if it is folded into its handle. The handle fades when the screen
-    /// has not been touched for a while; a touch brings it back.
+    /// Opens the toolbar if it is folded into its handle. The handle fades when the screen has not
+    /// been touched for a while; a touch brings it back.
     func showControls() {
         if buttons["collapse-controls"].waitForExistence(timeout: 2) { return }
         let handle = buttons["expand-controls"]
@@ -74,18 +110,21 @@ extension XCUIApplication {
         buttons["collapse-controls"].waitToExist()
     }
 
+    /// What the keyboard control says is on screen, which follows its name.
+    var inputPanel: String? { buttons["input-panel"].waitToExist().label.components(separatedBy: ", ").last }
+
     /// Chooses the named state from the keyboard control's menu (press and hold): "Trackpad",
     /// "Mac Keyboard", "System Keyboard" or "Hidden".
     func showInputPanel(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         showControls()
         let control = buttons["input-panel"].waitToExist()
-        if (control.value as? String) != title {
+        if inputPanel != title {
             control.press(forDuration: 1.0)
             buttons[title].firstMatch.waitToExist().tap()
-            // The strip moves when a panel comes or goes; let it settle before aiming at it again.
+            // The bar can make room for other items when a panel comes or goes; let it settle.
             Thread.sleep(forTimeInterval: 0.8)
         }
-        XCTAssertEqual(control.value as? String, title, file: file, line: line)
+        XCTAssertEqual(inputPanel, title, file: file, line: line)
     }
 
     /// Waits for what the simulated Mac copies as it connects to reach this device's clipboard. To
@@ -93,6 +132,11 @@ extension XCUIApplication {
     func waitForTheMacsCopy(file: StaticString = #filePath, line: UInt = #line) {
         let landed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in UIPasteboard.general.hasStrings }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [landed], timeout: 15), .completed, "nothing reached the clipboard", file: file, line: line)
+    }
+
+    /// The toolbar's paste control while it says that the clipboard has new contents.
+    var clipboardNews: XCUIElement {
+        buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "toolbar-paste", "New Contents")).firstMatch
     }
 
     /// Opens the paste control's menu (press and hold).
@@ -155,7 +199,7 @@ extension XCUIApplication {
         XCTAssertTrue(buttons["enter-full-screen"].waitForNonExistence(timeout: 5))
     }
 
-    /// Leaves full screen from the control strip.
+    /// Leaves full screen from the toolbar.
     func exitFullScreen() {
         showControls()
         buttons["exit-full-screen"].waitToExist().tap()

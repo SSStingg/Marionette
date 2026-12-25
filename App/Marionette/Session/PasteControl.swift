@@ -9,26 +9,27 @@ import MarionetteKit
 /// Sends this device's clipboard to the remote computer and pastes it there, in one press. A dot
 /// shows the clipboard has changed since it was last sent.
 ///
-/// On the control strip it is a plain glyph that reads the clipboard itself, so iOS may ask "Allow
-/// Paste?" (Settings › Marionette › Paste from Other Apps allows it permanently). The system
-/// `PasteButton` is not used there: inside the strip's glass it stays disabled for text copied
-/// before launch and still prompts after a copy in another app. On the bar above the keyboard the
-/// system control is used, as a key cap. ⌘V on a hardware keyboard needs neither.
+/// In the toolbar it is a plain glyph that reads the clipboard itself, so iOS may ask "Allow Paste?"
+/// (Settings › Marionette › Paste from Other Apps allows it permanently): the system `PasteButton`
+/// has no menu. On the bar above the keyboard the system control is used, as a key cap. ⌘V on a
+/// hardware keyboard needs neither.
 ///
-/// Held, the strip's glyph offers passwords as well: one from the system's password picker
+/// Held, the toolbar's glyph offers passwords as well: one from the system's password picker
 /// (``PasswordEntryBar``), and the one the computer was signed in to with. Those are typed, and go on
 /// no clipboard, so the glyph is there in every clipboard mode; with sharing off the clipboard's
 /// text is typed too, as from the key cap.
 struct SessionPasteControl: View {
+    enum Placement {
+        case toolbar
+        case menu
+        /// On the bar above the keyboard, which draws its controls as key caps.
+        case keyCap
+    }
+
     let session: SessionModel
-    /// The bar above the keyboard draws its controls as key caps.
-    var isKeyCap = false
-    /// The side of the tip its arrow is on: the side the glyph is on, seen from the tip. The tip
-    /// stands above a strip that runs across the screen, and beside one that is a column.
-    var tipArrowEdge: Edge = .bottom
+    var placement = Placement.toolbar
 
     @State private var hasText = false
-    private let optionsTip = PasteOptionsTip()
 
     private var hasNews: Bool { session.clipboard.hasUnsentChange }
 
@@ -37,7 +38,7 @@ struct SessionPasteControl: View {
     }
 
     var body: some View {
-        if isKeyCap {
+        if placement == .keyCap {
             HStack(alignment: .top, spacing: 2) {
                 PasteButton(payloadType: String.self) { strings in
                     session.paste(strings.joined(separator: "\n"))
@@ -51,68 +52,51 @@ struct SessionPasteControl: View {
             }
             .animation(.snappy, value: hasNews)
         } else {
-            // No Large Content Viewer, and never disabled: holding the glyph opens its menu, which
-            // has more than the clipboard in it.
-            Button {
-                if session.pasteDeviceClipboard() { PasteOptionsTip.hasPasted = true }
-            } label: {
-                ControlStripGlyph(systemImage: "doc.on.clipboard")
-                    .overlay(alignment: .topTrailing) {
-                        if hasNews { dot.padding(.top, 9).padding(.trailing, 7) }
+            Group {
+                if placement == .menu {
+                    Menu(SessionTool.paste.title, systemImage: SessionTool.paste.systemImage) { options }
+                } else {
+                    Menu {
+                        options
+                    } label: {
+                        Label(SessionTool.paste.title, systemImage: SessionTool.paste.systemImage)
+                    } primaryAction: {
+                        if session.pasteDeviceClipboard() { PasteOptionsTip.hasPasted = true }
                     }
+                    .badge(hasNews ? Text(verbatim: "") : nil)
+                    .accessibilityHint("Pastes the clipboard. Press and hold to paste a password")
+                }
             }
-            .buttonStyle(StripButtonStyle())
             .onAppear(perform: refresh)
             .onChange(of: hasNews) { refresh() }
             .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in refresh() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in refresh() }
-            .accessibilityLabel("Paste")
-            .accessibilityValue(hasNews ? "New Contents" : "")
-            .accessibilityHint("Pastes the clipboard. Press and hold to paste a password")
+            .toolbarAccessibilityValue(hasNews ? String(localized: "New Contents") : nil, of: .paste)
             .accessibilityIdentifier("toolbar-paste")
-            .contextMenu {
-                Section("Paste") {
-                    // Whether there is text at all can be asked without iOS's question.
-                    Button("From Clipboard", systemImage: "doc.on.clipboard") { chose { session.pasteDeviceClipboard() } }
-                        .disabled(!hasText)
-                        .accessibilityIdentifier("paste-clipboard")
-                    Button("Password…", systemImage: "key") { chose { session.setPasswordEntryPresented(true) } }
-                        .accessibilityIdentifier("paste-password")
-                    Button("Login Password", systemImage: "person.badge.key") { chose { session.pasteLoginPassword() } }
-                        .disabled(!session.hasLoginPassword)
-                        .accessibilityIdentifier("paste-login-password")
-                }
-            }
-            .overlay(alignment: tipAlignment) { tip }
-            .animation(.snappy, value: hasNews)
+            // While a password is entered this would paste past the field, to the computer.
+            .disabled(!session.acceptsInput || session.uiState.isPasswordEntryPresented)
+        }
+    }
+
+    private var options: some View {
+        Section("Paste") {
+            // Whether there is text at all can be asked without iOS's question. Inside the More menu
+            // nothing keeps `hasText` up to date before the menu opens.
+            Button("From Clipboard", systemImage: "doc.on.clipboard") { chose { session.pasteDeviceClipboard() } }
+                .disabled(!(placement == .menu ? UIPasteboard.general.hasStrings : hasText))
+                .accessibilityIdentifier("paste-clipboard")
+            Button("Password…", systemImage: "key") { chose { session.setPasswordEntryPresented(true) } }
+                .accessibilityIdentifier("paste-password")
+            Button("Login Password", systemImage: "person.badge.key") { chose { session.pasteLoginPassword() } }
+                .disabled(!session.hasLoginPassword)
+                .accessibilityIdentifier("paste-login-password")
         }
     }
 
     /// Something was chosen from the menu, so the tip about it has nothing left to say.
     private func chose(_ action: () -> Void) {
-        optionsTip.invalidate(reason: .actionPerformed)
+        PasteOptionsTip().invalidate(reason: .actionPerformed)
         action()
-    }
-
-    private var tipAlignment: Alignment {
-        switch tipArrowEdge {
-        case .leading: .trailing
-        case .trailing: .leading
-        case .top, .bottom: .top
-        }
-    }
-
-    /// The tip, laid out beyond the glyph's own bounds with its arrow at the glyph.
-    ///
-    /// In place rather than as a popover: while a popover is up, the first touch anywhere only
-    /// dismisses it, and the press and hold this tip asks for would open nothing.
-    private var tip: some View {
-        TipView(optionsTip, arrowEdge: tipArrowEdge)
-            .frame(width: 230)
-            .fixedSize(horizontal: false, vertical: true)
-            .alignmentGuide(.top) { $0[.bottom] + 4 }
-            .alignmentGuide(HorizontalAlignment.leading) { $0[.trailing] + 4 }
-            .alignmentGuide(HorizontalAlignment.trailing) { $0[.leading] - 4 }
     }
 
     private var dot: some View {
@@ -138,7 +122,10 @@ extension SessionModel {
     }
 }
 
-/// Points at the paste glyph's menu once the glyph has been used.
+/// Names the paste control's menu once the control has been used.
+///
+/// Shown under the toolbar rather than as a popover: while a popover is up, the first touch anywhere
+/// only dismisses it, and the press and hold this tip asks for would open nothing.
 struct PasteOptionsTip: Tip {
     /// Set by the first paste from the glyph.
     @Parameter static var hasPasted: Bool = false
@@ -148,5 +135,42 @@ struct PasteOptionsTip: Tip {
 
     var rules: [Rule] {
         #Rule(Self.$hasPasted) { $0 }
+    }
+}
+
+/// The tip with its arrow at the toolbar's button: under a bar across the top, beside one at the side.
+///
+/// In place rather than as a popover: while a popover is up, the first touch anywhere only dismisses
+/// it, and the press and hold this tip asks for would open nothing.
+struct PasteOptionsTipView: View {
+    /// In the window's coordinates.
+    let button: CGRect
+    let barEdge: HorizontalEdge?
+
+    private static let width = 230.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let window = proxy.frame(in: .global)
+            let button = button.offsetBy(dx: -window.minX, dy: -window.minY)
+            let edge: Edge = switch barEdge {
+            case nil: .top
+            case .leading: .leading
+            case .trailing: .trailing
+            }
+            let x = switch barEdge {
+            case nil: min(max(button.midX - Self.width / 2, 8), window.width - Self.width - 8)
+            case .leading: button.maxX + 8
+            case .trailing: button.minX - Self.width - 8
+            }
+            TipView(PasteOptionsTip(), arrowEdge: edge)
+                .frame(width: Self.width)
+                .fixedSize(horizontal: false, vertical: true)
+                .alignmentGuide(.top) { barEdge == nil ? -button.maxY - 8 : $0.height / 2 - button.midY }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, x)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .environment(\.colorScheme, .dark)
     }
 }

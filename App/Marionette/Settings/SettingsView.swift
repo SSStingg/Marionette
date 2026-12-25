@@ -72,6 +72,10 @@ struct SettingsView: View {
                     Text("Display Zoom applies to computers set to Fit This Device.")
                 }
                 Section {
+                    NavigationLink("Toolbar") { ToolbarSettingsView(tools: $preferences.toolbarTools) }
+                        .accessibilityIdentifier("toolbar-settings")
+                }
+                Section {
                     Picker("Clipboard Sharing", selection: $preferences.clipboardMode) {
                         ForEach(ClipboardMode.allCases, id: \.self) { mode in
                             Text(mode.title).tag(mode)
@@ -127,6 +131,7 @@ struct SettingsView: View {
                 stored.pressesReturnAfterLoginPassword = new.pressesReturnAfterLoginPassword
                 stored.avoidsCamera = new.avoidsCamera
                 stored.displayZoom = new.displayZoom
+                stored.toolbarTools = new.toolbarTools
                 stored.save(to: environment.defaults)
                 environment.sessions.displaySettingsChanged()
             }

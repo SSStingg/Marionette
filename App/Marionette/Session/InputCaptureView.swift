@@ -75,7 +75,7 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
         }
     }
 
-    fileprivate let surface: SessionModel.TouchSurface
+    let surface: SessionModel.TouchSurface
     var reportsDiagnostics = false
     var deckLayout: DeckLayout?
     var deckShowsKeys = false
@@ -515,8 +515,7 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
                 // A frame seen before has the top it had then, whatever the last frame said about
                 // the bar. An open menu makes the system report the keyboard by turns without and
                 // with its bar (iPhone Duo's outer display, iOS 27.1); a guess that differs between
-                // them would move the control strip at every report, and a strip that moves
-                // rebuilds its menu, which then cannot be scrolled.
+                // them would move what stands above the keyboard at every report.
                 top = measured.top
             } else if keyboardFrameOmitsAccessory {
                 top -= KeyboardAccessoryView.height

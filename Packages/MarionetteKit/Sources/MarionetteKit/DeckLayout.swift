@@ -40,7 +40,7 @@ public struct DeckLayout: Sendable, Hashable {
     /// The gap between neighbouring keys, and between the keys and a trackpad region.
     public static let keySpacing = 4.0
     /// The least height the keys need to keep the function row.
-    static let functionRowMinimumHeight = 250.0
+    static let functionRowMinimumHeight = 240.0
     /// The thinnest band worth touching.
     static let minimumBand = 36.0
     /// The narrowest column worth touching.

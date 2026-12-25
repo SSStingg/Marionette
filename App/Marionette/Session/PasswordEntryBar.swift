@@ -4,7 +4,7 @@
 import SwiftUI
 import MarionetteKit
 
-/// A password field in the control strip's place, for a password to type at the remote computer.
+/// A field at the bottom of the display for a password to type at the remote computer.
 ///
 /// iOS opens its password picker only from a password field that has the keyboard: the Passwords key
 /// above the keyboard, or AutoFill in the field's menu. A password chosen there, or pasted, is sent
@@ -24,7 +24,7 @@ struct PasswordEntryBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.foldContext) private var fold
 
-    /// Clear of the system's bars and of the fold, as ``ControlStrip`` keeps.
+    /// Clear of the system's bars and of the fold, as ``ControlsHandle`` keeps.
     private func sidePadding(_ side: HorizontalEdge) -> CGFloat {
         var inset = side == .leading ? leadingInset : trailingInset
         if side == barEdge, session.uiState.showsFullScreen { inset = 0 }
@@ -37,9 +37,9 @@ struct PasswordEntryBar: View {
         let bottom = max(ui.bottomObstruction + 8, ui.showsFullScreen ? 10 : bottomInset + 4)
         HStack(spacing: 4) {
             Button(action: cancel) {
-                ControlStripGlyph(systemImage: "xmark")
+                BarGlyph(systemImage: "xmark")
             }
-            .buttonStyle(StripButtonStyle())
+            .buttonStyle(BarGlyphButtonStyle())
             .accessibilityLabel("Cancel")
             .accessibilityShowsLargeContentViewer { Label("Cancel", systemImage: "xmark") }
             .accessibilityIdentifier("password-entry-cancel")

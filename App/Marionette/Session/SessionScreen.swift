@@ -9,14 +9,37 @@ import MarionetteKit
 
 /// A session, from "Connecting…" to the live remote display.
 ///
-/// Two presentations: with system chrome (title bar, clock, home indicator), the default; and full
+/// Two presentations: with system chrome (title, clock, home indicator), the default; and full
 /// screen, where the remote display has the whole screen and system gestures must be made twice. In
-/// both, the session's controls float in a strip at the bottom (``ControlStrip``).
+/// both, the session's controls are in the navigation bar (``SessionToolbar``); in full screen it can
+/// be folded away.
 struct SessionScreen: View {
     let session: SessionModel
     @Environment(\.launchOptions) private var launchOptions
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var haptics = GestureHaptics()
+    @State private var window = CGSize.zero
+    /// The side the system stands the bar up along, if it does (iPhone Duo).
+    @State private var barEdge: HorizontalEdge?
+    @State private var toolbarPlace = ToolbarPlace()
+    /// The layout that ``toolbarPlace`` is of.
+    @State private var placedLayout: ToolbarLayout?
+    /// Follows what the model says, one step at a time.
+    @State private var fold: ToolbarFold
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(session: SessionModel) {
+        self.session = session
+        _fold = State(initialValue: Self.fold(of: session.uiState))
+    }
+
+    /// Where the toolbar comes to rest.
+    private static func fold(of ui: SessionUIState) -> ToolbarFold {
+        ui.showsToolbar ? .open : ui.showsFullScreen ? .gone : .button
+    }
+
+    private var toolbarLayout: ToolbarLayout {
+        ToolbarLayout(window: window, barEdge: barEdge, isFullScreen: session.uiState.showsFullScreen)
+    }
 
     private var showsRemoteDisplay: Bool { session.phase.showsRemoteDisplay }
 
@@ -27,9 +50,11 @@ struct SessionScreen: View {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         return scene?.screen.traitCollection.userInterfaceStyle == .dark ? .dark : .light
     }
-    /// No title bar: the user's full screen, or a window smaller than the screen (iPad), where a
+    /// No title: the user's full screen, or a window smaller than the screen (iPad), where a
     /// session is always shown this way.
-    private var hidesTitleBar: Bool { showsRemoteDisplay && session.uiState.showsFullScreen }
+    private var hidesTitle: Bool { showsRemoteDisplay && session.uiState.showsFullScreen }
+    private var title: String { hidesTitle ? "" : session.title }
+    private var subtitle: String { hidesTitle ? "" : session.statusLine }
     /// The user's full screen with the whole screen to itself: only then are the system's own
     /// overlays and gestures held back. A window has no clock or home indicator to hide, and its
     /// edges are not the screen's.
@@ -38,15 +63,53 @@ struct SessionScreen: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(session.title)
-                .navigationSubtitle(session.statusLine)
+                .background {
+                    VerticalBarEdgeReader { edge in
+                        Color.clear.onChange(of: edge, initial: true) { barEdge = edge }
+                    }
+                }
+                .onGeometryChange(for: CGSize.self) {
+                    let insets = $0.safeAreaInsets
+                    return CGSize(width: $0.size.width + insets.leading + insets.trailing, height: $0.size.height + insets.top + insets.bottom)
+                } action: { window = $0 }
+                // Known before the toolbar is folded away, so that what is left is in place at once.
+                .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { if fold != .gone { toolbarPlace.topInset = $0 } }
+                .background { BarButtonReader {
+                    guard fold != .gone else { return }
+                    toolbarPlace.button = $0
+                    toolbarPlace.paste = $1
+                } settled: {
+                    if fold != .gone { placedLayout = toolbarLayout }
+                } }
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar }
-                .toolbarTitleMenu { titleMenu }
-                .toolbarVisibility(hidesTitleBar ? .hidden : .automatic, for: .navigationBar)
+                .toolbar { SessionToolbar(session: session, width: window.width, barEdge: barEdge, isFolded: fold != .open) }
+                .toolbarVisibility(showsRemoteDisplay && fold == .gone ? .hidden : .automatic, for: .navigationBar)
                 // The remote display's letterbox is black in either appearance; bars must read on it.
                 .toolbarColorScheme(showsRemoteDisplay ? .dark : nil, for: .navigationBar)
         }
+        .overlay {
+            if hidesTitle, fold != .gone, barEdge == nil { BarGap().ignoresSafeArea() }
+        }
+        .overlay {
+            if showsRemoteDisplay, fold == .open, session.uiState.toolbarTools.contains(.paste), let paste = toolbarPlace.paste {
+                PasteOptionsTipView(button: paste, barEdge: barEdge).ignoresSafeArea()
+            }
+        }
+        .overlay {
+            if showsRemoteDisplay, fold == .gone {
+                let layout = toolbarLayout
+                if placedLayout != layout {
+                    ToolbarMeasure(session: session, width: window.width, barEdge: barEdge, place: $toolbarPlace) { placedLayout = layout }
+                }
+                if let button = toolbarPlace.button {
+                    ControlsHandle(session: session, place: button, barEdge: barEdge)
+                        .ignoresSafeArea()
+                }
+            }
+        }
+        .task(id: Self.fold(of: session.uiState)) { await foldToolbar(Self.fold(of: session.uiState)) }
         // The surround is black in either appearance, so the presentation is dark while the remote
         // display shows: the status bar takes its style from the presentation, not from the bars.
         // Sheets restore the person's own appearance.
@@ -99,6 +162,24 @@ struct SessionScreen: View {
         }
     }
 
+    /// Goes there by way of the bar with one button, into and out of which the system animates.
+    private func foldToolbar(_ end: ToolbarFold) async {
+        guard fold != end else { return }
+        guard !reduceMotion, showsRemoteDisplay else {
+            fold = end
+            return
+        }
+        if fold == .open {
+            withAnimation(.smooth) { fold = .button }
+            if end == .gone { try? await Task.sleep(for: .seconds(0.6)) }
+        } else if fold == .gone {
+            UIWindow.crossFade { fold = .button }
+            if end == .open { try? await Task.sleep(for: .seconds(0.1)) }
+        }
+        guard !Task.isCancelled, fold != end else { return }
+        if end == .gone { UIWindow.crossFade { fold = .gone } } else { withAnimation(.smooth) { fold = end } }
+    }
+
     private var pendingPrompt: Binding<PromptBroker.Pending?> {
         // While the Files sheet is up it shows the questions itself; two sheets cannot share them.
         Binding(
@@ -119,71 +200,10 @@ struct SessionScreen: View {
             SessionArrangement(foldOverride: launchOptions.foldOverride, onPoseChange: { session.setDeckDocked($0 == .docked) }) {
                 RemoteDisplayStage(session: session)
             } deck: {
-                InputDeck(session: session)
+                InputDeck(session: session, hiddenBarInset: fold == .gone ? toolbarPlace.topInset : nil, barEdge: barEdge)
             }
         case .closed:
             Color.black.ignoresSafeArea()
         }
-    }
-
-    // MARK: Toolbar
-
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            if session.phase.isConnecting {
-                Button("Cancel", role: .cancel) { session.disconnect() }
-            } else {
-                Button("Disconnect", systemImage: "xmark", role: .close) { session.disconnect() }
-                    .accessibilityIdentifier("close-session")
-            }
-        }
-        if showsRemoteDisplay {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    if reduceMotion {
-                        session.setFullScreen(true)
-                    } else {
-                        withAnimation(.smooth) { session.setFullScreen(true) }
-                    }
-                }
-                .accessibilityIdentifier("enter-full-screen")
-            }
-        }
-    }
-
-    /// What the title's menu says about the connection.
-    @ViewBuilder
-    private var titleMenu: some View {
-        if let info = session.info {
-            Section(info.remoteName) {
-                Label(info.mode.title, systemImage: info.mode == .highPerformance ? "bolt.fill" : "display")
-                if info.isTunnelled {
-                    Label("Through an SSH Tunnel", systemImage: "lock.fill")
-                } else if info.isEncrypted {
-                    Label("Direct Connection, Encrypted", systemImage: "lock.fill")
-                } else {
-                    // A menu shows the second text as a subtitle, which wraps; one long label is cut off.
-                    Label {
-                        Text("Not Secure")
-                        Text(SessionBanner.notEncryptedMessage)
-                    } icon: {
-                        Image(systemName: "lock.open")
-                    }
-                }
-                if session.isShowingHDR {
-                    Label("HDR", systemImage: "sun.max")
-                }
-                if case .unavailable(let reason) = session.features.audio {
-                    Label {
-                        Text("No Sound")
-                        Text(reason.explanation)
-                    } icon: {
-                        Image(systemName: "speaker.slash")
-                    }
-                }
-            }
-        }
-        Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { session.disconnect() }
     }
 }

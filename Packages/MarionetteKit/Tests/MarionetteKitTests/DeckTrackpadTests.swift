@@ -107,8 +107,8 @@ private func cell(of layout: DeckLayout) -> (width: Double, height: Double) {
     }
 
     @Test func aShortDeckDropsTheFunctionRow() {
-        #expect(DeckLayout(in: ViewSize(width: 657, height: 250)).keyboard == .ansi)
-        #expect(DeckLayout(in: ViewSize(width: 657, height: 249)).keyboard == .ansiCompact)
+        #expect(DeckLayout(in: ViewSize(width: 657, height: 240)).keyboard == .ansi)
+        #expect(DeckLayout(in: ViewSize(width: 657, height: 239)).keyboard == .ansiCompact)
     }
 
     /// A key on an iPad is already close to a real one's width; a column would only take from it.

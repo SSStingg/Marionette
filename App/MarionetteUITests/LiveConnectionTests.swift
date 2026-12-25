@@ -70,7 +70,7 @@ final class LiveConnectionTests: XCTestCase {
         print("LIVE RETINA VALUE: \(app.remoteDisplay.value as? String ?? value)")
         save(app, "live-retina-landscape")
         app.showControls()
-        app.buttons["scale-to-fit"].waitToExist().tap()
+        app.tool("Scale to Fit").tap()
         Thread.sleep(forTimeInterval: 2)
         print("LIVE RETINA FITTED: \(app.remoteDisplay.value as? String ?? "")")
         save(app, "live-retina-landscape-fitted")
@@ -89,8 +89,8 @@ final class LiveConnectionTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         save(app, "live-standard-adaptive")
         app.showControls()
-        app.buttons["more-menu"].waitToExist().tap()
-        app.buttons["quality-menu"].waitToExist().tap()
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Quality"].waitToExist().tap()
         XCTAssertTrue(app.buttons["Adaptive Quality"].waitForExistence(timeout: 5), "Standard sessions offer a quality choice")
         app.buttons["Full Quality"].tap()
         Thread.sleep(forTimeInterval: 3)
@@ -123,8 +123,8 @@ final class LiveConnectionTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         save(app, "live-ssh-tunnel-standard")
 
-        app.buttons["more-menu"].tap()
-        app.buttons["open-files"].waitToExist().tap()
+        app.moreMenu.tap()
+        app.buttons["Files…"].waitToExist().tap()
         // The Mac's home folder, listed over SFTP on the tunnel's own connection.
         let anyEntry = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "file-")).firstMatch
         XCTAssertTrue(anyEntry.waitForExistence(timeout: 30), "an SFTP listing should appear")
@@ -166,8 +166,8 @@ final class LiveConnectionTests: XCTestCase {
         _ = waitConnected(app, expecting: "Standard · VNC · Not Secure")
         save(app, "live-vnc")
         app.showControls()
-        app.buttons["more-menu"].waitToExist().tap()
-        app.buttons["quality-menu"].waitToExist().tap()
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Quality"].waitToExist().tap()
         XCTAssertTrue(app.buttons["Adaptive Quality"].waitForExistence(timeout: 5), "VNC sessions offer a quality choice")
         save(app, "live-vnc-quality-menu")
         app.buttons["Full Quality"].tap()
@@ -226,26 +226,26 @@ final class LiveConnectionTests: XCTestCase {
 
         // Device → Mac with the paste control.
         UIPasteboard.general.string = "marionette-device-\(nonce)"
-        app.element("clipboard-changed").waitToExist(15)
+        app.clipboardNews.waitToExist(15)
         app.buttons["toolbar-paste"].waitToExist().tap()
         app.allowPasteIfAsked()
-        XCTAssertTrue(app.element("clipboard-changed").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.clipboardNews.waitForNonExistence(timeout: 10))
         mark("pasted")
 
         // Mac → device: the script copies on the Mac once it sees the marker.
         // This runner may not read the clipboard itself; the script checks it from outside and says so.
         XCTAssertTrue(waitForMarker("mac-copy-arrived", timeout: 90), "what the Mac copied should be on this device's clipboard")
-        XCTAssertFalse(app.element("clipboard-changed").exists, "a copy from the Mac is not a local change")
+        XCTAssertFalse(app.clipboardNews.exists, "a copy from the Mac is not a local change")
 
         // Device → Mac with a hardware ⌘V. For 1.5 s after writing the Mac's copy the app takes any
         // change of the clipboard to be its own write settling, so copy again after that.
         Thread.sleep(forTimeInterval: 2)
         // Escape first: a fresh simulator drops the first ⌘ combination.
         UIPasteboard.general.string = "marionette-device2-\(nonce)"
-        app.element("clipboard-changed").waitToExist(15)
+        app.clipboardNews.waitToExist(15)
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
         app.typeKey("v", modifierFlags: .command)
-        XCTAssertTrue(app.element("clipboard-changed").waitForNonExistence(timeout: 10), "⌘V should send the clipboard")
+        XCTAssertTrue(app.clipboardNews.waitForNonExistence(timeout: 10), "⌘V should send the clipboard")
         XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0, "no paste permission question")
         XCTAssertEqual(app.alerts.count, 0)
         mark("pasted-again")
@@ -262,8 +262,8 @@ final class LiveConnectionTests: XCTestCase {
         let name = ProcessInfo.processInfo.environment["MARIONETTE_UPLOAD_NAME"] ?? "marionette-live-upload.txt"
         let app = launchAndAdd(host) { _ in }
         _ = connect(app, host, expecting: "High Performance")
-        app.buttons["more-menu"].waitToExist().tap()
-        app.buttons["open-files"].waitToExist().tap()
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Files…"].waitToExist().tap()
         // Without SSH the Mac cannot be browsed: sending, and an offer to sign in for more.
         app.buttons["files-send"].waitToExist(30).tap()
         save(app, "live-files-send-only")
@@ -324,8 +324,8 @@ final class LiveConnectionTests: XCTestCase {
         save(app, "live-drag-after")
 
         app.showControls()
-        app.buttons["more-menu"].waitToExist().tap()
-        app.buttons["open-files"].waitToExist().tap()
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Files…"].waitToExist().tap()
         let row = app.element("transfer-\(name)")
         XCTAssertTrue(row.waitForExistence(timeout: 30), "letting go over the well should start a download of \(name)")
         let saved = NSPredicate(format: "label CONTAINS %@", "Saved to Files")
@@ -458,12 +458,12 @@ final class LiveConnectionTests: XCTestCase {
         windowControls("com.apple.DocumentsApp").waitToExist().press(forDuration: 1.2)
         springboard.buttons.matching(identifier: "Close-button").firstMatch.waitToExist().tap()
         Thread.sleep(forTimeInterval: 2)
-        if app.windows.firstMatch.frame.width < springboard.windows.firstMatch.frame.width || !app.buttons["more-menu"].isHittable {
+        if app.windows.firstMatch.frame.width < springboard.windows.firstMatch.frame.width || !app.moreMenu.isHittable {
             save(app, "live-drop-files-closed")
         }
         app.showControls()
-        app.buttons["more-menu"].waitToExist().tap()
-        app.buttons["open-files"].waitToExist().tap()
+        app.moreMenu.waitToExist().tap()
+        app.buttons["Files…"].waitToExist().tap()
         let sent = NSPredicate(format: "label CONTAINS %@", "Sent")
         for name in ["wfh-drop-file.txt", "wfh-drop-folder"] {
             let row = app.element("transfer-\(name)")
@@ -476,10 +476,10 @@ final class LiveConnectionTests: XCTestCase {
             app.exitFullScreen()
             disconnectAndDelete(app, host)
         } else {
-            // A window has no title bar to leave from: the strip's More menu.
+            // Out by the More menu, which is there in a window and in full screen alike.
             app.showControls()
-            app.buttons["more-menu"].waitToExist().tap()
-            app.buttons["Disconnect"].waitToExist().tap()
+            app.moreMenu.waitToExist().tap()
+            app.disconnectInMenu.waitToExist().tap()
             app.buttons["computer-\(host.address)"].waitToExist()
             delete(app, host)
         }

@@ -154,8 +154,10 @@ public struct SessionPreferences: Sendable, Hashable {
     public var dockedInputPanel: InputPanel?
     /// The remote display fills the screen: no bars, no clock, no home indicator.
     public var isFullScreen = false
-    /// The control strip is folded away into its handle.
+    /// The toolbar is folded away into its handle.
     public var areControlsCollapsed = false
+    /// What the session's toolbar holds, in order.
+    public var toolbarTools = SessionTool.standard
     public var accessoryPage: AccessoryPage = .keys
     /// Scale to Fit or Actual Size; a free zoom is not kept (it belongs to one desktop's size).
     public var zoomMode: ViewportModel.ZoomMode = .fit
@@ -187,6 +189,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let dockedInputPanelKey = "session.dockedInputPanel"
     private static let fullScreenKey = "session.fullScreen"
     private static let controlsCollapsedKey = "session.controlsCollapsed"
+    private static let toolbarToolsKey = "session.toolbar"
     private static let naturalScrollingKey = "input.naturalScrolling"
     private static let pointerSpeedKey = "input.pointerSpeed"
     private static let clipboardModeKey = "clipboard.mode"
@@ -210,6 +213,7 @@ public struct SessionPreferences: Sendable, Hashable {
         }
         isFullScreen = defaults.bool(forKey: Self.fullScreenKey)
         areControlsCollapsed = defaults.bool(forKey: Self.controlsCollapsedKey)
+        if let names = defaults.stringArray(forKey: Self.toolbarToolsKey) { toolbarTools = SessionTool.tools(named: names) }
         if defaults.object(forKey: Self.naturalScrollingKey) != nil { naturalScrolling = defaults.bool(forKey: Self.naturalScrollingKey) }
         if defaults.object(forKey: Self.pointerSpeedKey) != nil {
             let stored = defaults.double(forKey: Self.pointerSpeedKey)
@@ -236,6 +240,8 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(dockedInputPanel?.rawValue, forKey: Self.dockedInputPanelKey)
         defaults.set(isFullScreen, forKey: Self.fullScreenKey)
         defaults.set(areControlsCollapsed, forKey: Self.controlsCollapsedKey)
+        // Only a choice is kept, so that one who made none gets what a later version has in the bar.
+        defaults.set(toolbarTools == SessionTool.standard ? nil : toolbarTools.map(\.rawValue), forKey: Self.toolbarToolsKey)
         defaults.set(naturalScrolling, forKey: Self.naturalScrollingKey)
         defaults.set(pointerSpeed, forKey: Self.pointerSpeedKey)
         defaults.set(clipboardMode.rawValue, forKey: Self.clipboardModeKey)
@@ -294,20 +300,24 @@ public final class SessionUIState {
     /// The ids of the Mac keyboard's keys under a finger, held or waiting to see what the finger
     /// does: drawn pressed.
     public internal(set) var deckPressedKeys: Set<String> = []
-    /// The user chose full screen: no bars and no system overlays. Kept across sessions.
+    /// The user chose full screen: no title and no system overlays. Kept across sessions.
     public internal(set) var isFullScreen: Bool
     /// The app's window is smaller than the screen (iPad). A session in a window is always shown
     /// full screen, at the window's size; that is not the user's choice and is not kept.
     public internal(set) var isWindowed = false
-    /// Whether the remote display fills its window now, with no title bar.
+    /// Whether the remote display fills its window now, with nothing over it but the controls.
     public var showsFullScreen: Bool { isWindowed || isFullScreen }
-    /// The control strip is folded into its handle.
+    /// The toolbar is folded into its handle.
     public internal(set) var areControlsCollapsed: Bool
-    /// The handle of a collapsed control strip is showing. It goes away by itself after a while and
-    /// comes back when the screen is touched.
+    /// Whether the toolbar shows, rather than its handle.
+    public var showsToolbar: Bool { !areControlsCollapsed }
+    /// The handle of a folded toolbar is showing. It goes away by itself after a while and comes
+    /// back when the screen is touched.
     public internal(set) var isControlsHandleVisible = true
-    /// How far the keyboard or the deck reaches up from the bottom of the stage; the control strip
-    /// stays above it.
+    /// What the toolbar holds, in order.
+    public internal(set) var toolbarTools: [SessionTool]
+    /// How far the keyboard or the deck reaches up from the bottom of the stage; the handle stays
+    /// above it.
     public internal(set) var bottomObstruction = 0.0
     public internal(set) var modifiers = ModifierLatch()
     public internal(set) var accessoryPage: AccessoryPage = .keys
@@ -320,6 +330,7 @@ public final class SessionUIState {
         inputMode = preferences.inputMode
         isFullScreen = preferences.isFullScreen
         areControlsCollapsed = preferences.areControlsCollapsed
+        toolbarTools = preferences.toolbarTools
         accessoryPage = preferences.accessoryPage
         viewport.setMode(preferences.zoomMode)
         zoomMode = viewport.mode

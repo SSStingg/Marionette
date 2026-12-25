@@ -13,6 +13,10 @@ import MarionetteKit
 /// keyboard. The deck stays in the view tree; only what it draws changes.
 struct InputDeck: View {
     let session: SessionModel
+    /// What the toolbar takes at the top while it shows, known while it is folded away.
+    var hiddenBarInset: Double?
+    /// The side the system stands its bars up along, if it does.
+    var barEdge: HorizontalEdge?
     @Environment(\.foldContext) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The deck takes no touches for a moment after it appears or goes between the keys and the
@@ -32,7 +36,10 @@ struct InputDeck: View {
                 } else if let surface {
                     // Room for five rows of keys and the function row. The trackpad alone is the
                     // same height, so going between the two leaves the remote picture where it is.
-                    let height = min(380, max(270, proxy.size.height * 0.48))
+                    // So does folding the toolbar away: the room it leaves is not the deck's.
+                    let freed = hiddenBarInset.map { max(0, $0 - proxy.safeAreaInsets.top) } ?? 0
+                    // Beside a bar at the side it is lower, for the four buttons that bar needs.
+                    let height = min(380, max(barEdge == nil ? 270 : 256, (proxy.size.height - freed) * (barEdge == nil ? 0.48 : 0.45)))
                     DeckPanel(session: session, surface: surface)
                         .frame(height: height)
                         .frame(maxHeight: .infinity, alignment: .bottom)
@@ -161,7 +168,7 @@ private struct TrackpadButton: View {
 
     var body: some View {
         let panel: InputPanel = showsKeys ? .trackpad : .deckKeyboard
-        let symbol = ControlStrip.symbol(for: panel)
+        let symbol = panel.systemImage
         Button {
             session.setInputPanel(panel)
         } label: {

@@ -315,34 +315,58 @@ import Testing
         #expect(SessionPreferences(defaults: fixture.defaults).dockedInputPanel == .deckKeyboard)
     }
 
-    @Test func dockingFoldsTheControlStripAwayAndUnfoldingBringsItBack() throws {
+    @Test func aFoldedToolbarStaysFoldedInAndOutOfFullScreen() throws {
         let fixture = try Fixture()
         let model = fixture.makeModel()
-        #expect(!model.uiState.areControlsCollapsed)
-        model.setDeckDocked(true)
-        #expect(model.uiState.areControlsCollapsed)
-        // Folding the strip away by itself is not the user's choice, and is not kept as one.
-        #expect(!SessionPreferences(defaults: fixture.defaults).areControlsCollapsed)
-        model.setDeckDocked(false)
-        #expect(!model.uiState.areControlsCollapsed)
-
-        // A choice made while docked is the user's, and stays.
-        model.setDeckDocked(true)
-        model.setControlsCollapsed(false)
-        model.setDeckDocked(false)
-        #expect(!model.uiState.areControlsCollapsed)
-        model.setDeckDocked(true)
-        model.setControlsCollapsed(false)
+        #expect(model.uiState.showsToolbar)
         model.setControlsCollapsed(true)
-        model.setDeckDocked(false)
-        #expect(model.uiState.areControlsCollapsed)
-        #expect(SessionPreferences(defaults: fixture.defaults).areControlsCollapsed)
+        #expect(!model.uiState.showsToolbar)
+        model.setFullScreen(true)
+        #expect(!model.uiState.showsToolbar)
+        model.setControlsCollapsed(false)
+        model.setFullScreen(false)
+        #expect(model.uiState.showsToolbar)
     }
 
-    @Test func theHandleOfACollapsedStripFadesAndATouchBringsItBack() async throws {
+    @Test func aBarHoldsTheFirstToolsItHasRoomForAndThoseThatStay() {
+        let tools = SessionTool.allCases
+        #expect(SessionTool.fitting(tools, in: 0, isWindowed: false).isEmpty)
+        #expect(SessionTool.fitting(tools, in: 402, isWindowed: false) == [.inputMode, .inputPanel, .fullScreen])
+        #expect(SessionTool.fitting([.files, .paste, .sound, .view], in: 402, isWindowed: false) == [.files, .paste, .sound])
+        #expect(SessionTool.fitting(tools, in: 600, isWindowed: false).count == 6)
+        #expect(SessionTool.fitting(tools, in: 600, isWindowed: true).count == 5)
+        #expect(SessionTool.fitting(tools, in: 5000, isWindowed: true) == tools)
+    }
+
+    @Test func aToolbarChosenInSettingsReachesAnOpenSession() throws {
+        let fixture = try Fixture()
+        let model = fixture.makeModel()
+        #expect(model.uiState.toolbarTools == SessionTool.standard)
+        SessionPreferences(defaults: fixture.defaults).save(to: fixture.defaults)
+        #expect(fixture.defaults.object(forKey: "session.toolbar") == nil)
+        var preferences = SessionPreferences(defaults: fixture.defaults)
+        preferences.toolbarTools = [.files, .paste]
+        preferences.save(to: fixture.defaults)
+        // What a session saves leaves the choice alone.
+        model.setFullScreen(true)
+        model.displaySettingsChanged()
+        #expect(model.uiState.toolbarTools == [.files, .paste])
+        #expect(SessionTool.others(than: model.uiState.toolbarTools).count == SessionTool.allCases.count - 2)
+    }
+
+    @Test func aStoredToolbarIsReadWithoutWhatThisVersionDoesNotKnow() throws {
+        let fixture = try Fixture()
+        fixture.defaults.set(["files", "teleport", "paste", "files"], forKey: "session.toolbar")
+        #expect(SessionPreferences(defaults: fixture.defaults).toolbarTools == [.files, .paste])
+        fixture.defaults.set([String](), forKey: "session.toolbar")
+        #expect(SessionPreferences(defaults: fixture.defaults).toolbarTools.isEmpty)
+    }
+
+    @Test func theHandleOfAFoldedToolbarFadesAndATouchBringsItBack() async throws {
         var fixture = try Fixture()
         fixture.controlsHandleTimeout = .milliseconds(40)
         let model = try await fixture.connectedModel()
+        model.setFullScreen(true)
         model.setControlsCollapsed(true)
         #expect(model.uiState.isControlsHandleVisible)
         try await waitUntil { !model.uiState.isControlsHandleVisible }
