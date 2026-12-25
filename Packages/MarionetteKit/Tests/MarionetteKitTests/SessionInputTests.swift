@@ -104,6 +104,16 @@ import Testing
         model.disconnect()
     }
 
+    @Test func aFlickOnATrackpadScrollsOnByItself() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.pointerScrolled(by: ViewVector(dx: 0, dy: -20), at: ViewPoint(x: 100, y: 75), phase: .began)
+        model.pointerScrolled(by: .zero, at: ViewPoint(x: 100, y: 75), phase: .ended, velocity: ViewVector(dx: 0, dy: -200))
+        let session = fixture.backend.sessions[0]
+        try await waitUntil { session.receivedInput.contains { if case .scroll(let scroll) = $0 { scroll.momentumPhase == .ended } else { false } } }
+        model.disconnect()
+    }
+
     @Test func theMouseIsAnAbsolutePointerWithButtonsAndScroll() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()

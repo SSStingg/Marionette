@@ -1672,7 +1672,10 @@ public final class SessionModel: Identifiable {
     }
 
     private func runTouches(_ samples: [TouchSample], on surface: TouchSurface) {
-        if samples.contains(where: { $0.phase == .began }) { screenTouched() }
+        if samples.contains(where: { $0.phase == .began }) {
+            screenTouched()
+            interact(relative: false) { pointerInterpreter.stopScrolling(context: &$0) }
+        }
         // Touches the system took away let go of a held button, but not by the person's choice.
         if samples.contains(where: { $0.phase == .cancelled }) { fileDrags.inputWillBeReleased(everything: false) }
         run(on: surface) { interpreter, context in interpreter.handle(samples, context: &context) }
@@ -1702,6 +1705,7 @@ public final class SessionModel: Identifiable {
     /// Abandons gestures in progress, releasing any button they hold.
     public func cancelGestures() {
         fileDrags.inputWillBeReleased(everything: false)
+        interact(relative: false) { pointerInterpreter.stopScrolling(context: &$0) }
         let keyUps = deckTouches.reset()
         for case .keyUp(let key) in keyUps { keyUp(key.key) }
         if uiState.deckTrackpadGrowth != 0 { uiState.deckTrackpadGrowth = 0 }
@@ -1854,9 +1858,18 @@ public final class SessionModel: Identifiable {
         interact(relative: false) { pointerInterpreter.setButtons(buttons, at: location, context: &$0) }
     }
 
-    /// A step of a wheel or trackpad scroll. `delta` is in view points.
-    public func pointerScrolled(by delta: ViewVector, at location: ViewPoint, phase: ScrollEvent.Phase, isPrecise: Bool = true) {
-        interact(relative: false) { pointerInterpreter.scroll(by: delta, at: location, phase: phase, isPrecise: isPrecise, context: &$0) }
+    /// A step of a wheel or trackpad scroll. `delta` is in view points, and `velocity`, how fast the
+    /// fingers were when they lifted, in view points per second.
+    public func pointerScrolled(
+        by delta: ViewVector, at location: ViewPoint, phase: ScrollEvent.Phase, isPrecise: Bool = true, velocity: ViewVector = .zero
+    ) {
+        let time = dependencies.clock.uptime
+        interact(relative: false) {
+            pointerInterpreter.scroll(
+                by: delta, at: location, phase: phase, isPrecise: isPrecise, velocity: velocity, time: time, context: &$0
+            )
+        }
+        scheduleTimer()
     }
 
     /// A trackpad pinch: zooms the view, sends nothing.
@@ -1870,7 +1883,7 @@ public final class SessionModel: Identifiable {
     }
 
     private var nextGestureDeadline: Double? {
-        [touchInterpreter.nextDeadline, stageTrackpad.nextDeadline, deckTrackpad.nextDeadline, deckTouches.nextDeadline].compactMap(\.self).min()
+        [pointerInterpreter.nextDeadline, touchInterpreter.nextDeadline, stageTrackpad.nextDeadline, deckTrackpad.nextDeadline, deckTouches.nextDeadline].compactMap(\.self).min()
     }
 
     private func scheduleTimer() {
@@ -1889,6 +1902,10 @@ public final class SessionModel: Identifiable {
                     guard let due = interpreter.nextDeadline, due <= now else { return [] }
                     return interpreter.advance(to: now, context: &context)
                 }
+            }
+            if let due = self.pointerInterpreter.nextDeadline, due <= now {
+                self.interact(relative: false) { self.pointerInterpreter.advance(to: now, context: &$0) }
+                self.scheduleTimer()
             }
             if let due = self.deckTouches.nextDeadline, due <= now {
                 self.apply(self.deckTouches.advance(to: now))

@@ -260,11 +260,13 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
         // The remote machine draws the pointer; ours would only sit on top of it.
         addInteraction(UIPointerInteraction(delegate: self))
-        // Wheel and two-finger trackpad scrolling arrive as a pan that no finger on the screen can start.
-        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
-        scroll.allowedScrollTypesMask = .all
-        scroll.allowedTouchTypes = []
-        addGestureRecognizer(scroll)
+        // Wheel and two-finger trackpad scrolling arrive as pans that no finger on the screen can start.
+        for (types, action) in [(UIScrollTypeMask.continuous, #selector(scrolled(_:))), (.discrete, #selector(wheelTurned(_:)))] {
+            let scroll = UIPanGestureRecognizer(target: self, action: action)
+            scroll.allowedScrollTypesMask = types
+            scroll.allowedTouchTypes = []
+            addGestureRecognizer(scroll)
+        }
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         pinch.allowedTouchTypes = []
         addGestureRecognizer(pinch)
@@ -280,6 +282,16 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
     }
 
     @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
+        // A pan ends as the fingers lift, where a scroll view would go on after a flick.
+        let velocity = recognizer.velocity(in: self)
+        scroll(recognizer, velocity: ViewVector(dx: velocity.x, dy: velocity.y))
+    }
+
+    @objc private func wheelTurned(_ recognizer: UIPanGestureRecognizer) {
+        scroll(recognizer, velocity: .zero)
+    }
+
+    private func scroll(_ recognizer: UIPanGestureRecognizer, velocity: ViewVector) {
         let phase: ScrollEvent.Phase
         switch recognizer.state {
         case .began: phase = .began
@@ -293,7 +305,8 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
         session?.pointerScrolled(
             by: ViewVector(dx: translation.x, dy: translation.y),
             at: ViewPoint(recognizer.location(in: self)),
-            phase: phase
+            phase: phase,
+            velocity: velocity
         )
     }
 

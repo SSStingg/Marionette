@@ -47,6 +47,53 @@ import Testing
         #expect(up.pointers.last?.buttons == [])
     }
 
+    /// Two fingers on a trackpad: scrolls, and lifts at `velocity`.
+    private func flick(_ pointer: inout PointerInterpreter, velocity: Double, after pause: Double = 0.01, _ context: inout InteractionContext) -> [InteractionEffect] {
+        let location = ViewPoint(x: 100, y: 100)
+        _ = pointer.scroll(by: ViewVector(dx: 0, dy: 10), at: location, phase: .began, isPrecise: true, time: 5, context: &context)
+        return pointer.scroll(
+            by: .zero, at: location, phase: .ended, isPrecise: true, velocity: ViewVector(dx: 0, dy: velocity), time: 5 + pause, context: &context
+        )
+    }
+
+    @Test func aFlickOnATrackpadScrollsOnAndComesToRest() throws {
+        var pointer = PointerInterpreter()
+        var context = fittedContext()
+        let lift = flick(&pointer, velocity: 900, &context).scrolls
+        #expect(lift.map(\.phase) == [.ended, .none])
+        #expect(lift.last?.momentumPhase == .began)
+        var coast: [ScrollEvent] = []
+        while let due = pointer.nextDeadline, coast.count < 1000 { coast += pointer.advance(to: due, context: &context).scrolls }
+        #expect(coast.dropLast().allSatisfy { $0.momentumPhase == .changed && $0.deltaY > 0 && $0.position == PixelPoint(x: 200, y: 200) })
+        #expect(coast.last?.momentumPhase == .ended)
+        #expect(zip(coast, coast.dropFirst()).allSatisfy { $0.deltaY >= $1.deltaY }, "it slows down")
+        #expect(pointer.isIdle)
+    }
+
+    @Test func fingersThatStopBeforeTheyLiftLeaveNothingScrolling() {
+        var pointer = PointerInterpreter()
+        var context = fittedContext()
+        #expect(flick(&pointer, velocity: 40, &context).scrolls.map(\.phase) == [.ended])
+        #expect(flick(&pointer, velocity: 900, after: 0.2, &context).scrolls.map(\.phase) == [.ended])
+        #expect(pointer.nextDeadline == nil)
+    }
+
+    @Test func aClickOrANewScrollStopsAFlick() {
+        var context = fittedContext()
+        let location = ViewPoint(x: 100, y: 100)
+        var clicking = PointerInterpreter()
+        _ = flick(&clicking, velocity: 900, &context)
+        #expect(clicking.setButtons(.primary, at: location, context: &context).scrolls.map(\.momentumPhase) == [.cancelled])
+        var touched = PointerInterpreter()
+        _ = flick(&touched, velocity: 900, &context)
+        #expect(touched.stopScrolling(context: &context).scrolls.map(\.momentumPhase) == [.cancelled])
+        var scrolling = PointerInterpreter()
+        _ = flick(&scrolling, velocity: 900, &context)
+        let again = scrolling.scroll(by: ViewVector(dx: 0, dy: 1), at: location, phase: .began, isPrecise: true, context: &context).scrolls
+        #expect(again.map(\.momentumPhase) == [.cancelled, .none])
+        #expect(scrolling.nextDeadline == nil)
+    }
+
     @Test func positionsAreClampedIntoTheDisplay() {
         var pointer = PointerInterpreter()
         var context = fittedContext()
