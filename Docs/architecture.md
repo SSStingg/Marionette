@@ -49,6 +49,10 @@ Each layer depends only on the ones below it.
   for HDR (`VirtualDisplayRequest.wantsHDR`, `SessionOptions.wantsHDR`) while High Dynamic Range is
   on and the screen showing a display can show it; the back end grants it where the device decodes
   it and the Mac makes it.
+- **To the system keyboard the remote display is a text view.** The keyboard repeats a held Delete,
+  and replaces what dictation or swipe typing put in, only where it can see text. The remote text
+  cannot be seen, so `KeyboardDocument` stands in for it and turns the keyboard's edits into Delete
+  presses and text.
 - **The simulated back end ships in the app.** It powers the demo computer, the UI tests and the
   screenshots through named scenarios (`ScenarioCatalog`).
 - **C libraries keep to one thread each.** libssh2 runs non-blocking on a serial queue; LibVNCClient

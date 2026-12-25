@@ -741,6 +741,7 @@ public final class SessionModel: Identifiable {
         externalRenderer.stop()
         externalShownDisplay = nil
         session = nil
+        resetKeyboardDocument()
         uiState.isPasswordEntryPresented = false
     }
 
@@ -1855,6 +1856,57 @@ public final class SessionModel: Identifiable {
 
     // MARK: Keyboard input
 
+    /// What the system keyboard is editing. It starts over with any other input: a click or an arrow
+    /// key moves the remote insertion point away from what was typed.
+    @ObservationIgnored public private(set) var keyboardDocument = KeyboardDocument()
+    /// Called when ``keyboardDocument`` started over by itself: the keyboard has to be told.
+    @ObservationIgnored public var onKeyboardDocumentReset: (() -> Void)?
+    @ObservationIgnored private var isEditingWithKeyboard = false
+    @ObservationIgnored private var deletionTask: Task<Void, Never>?
+    /// How long a deletion waits for the text to come back. When dictation ended on an iPhone Duo it
+    /// did within 25 ms.
+    private static let refillDelay: Duration = .milliseconds(200)
+
+    /// The system keyboard changes its document, and with it the remote computer's text.
+    public func editWithKeyboard(_ change: (inout KeyboardDocument) -> KeyboardDocument.Edit) {
+        guard acceptsInput else { return }
+        // With a modifier latched the keys are a shortcut, and nothing is typed.
+        let isShortcut = !uiState.modifiers.activeModifiers.isSubset(of: .shift)
+        send(change(&keyboardDocument))
+        if isShortcut {
+            // An input method would go on composing with a letter that is a shortcut's key.
+            send(keyboardDocument.unmarkText())
+            resetKeyboardDocument()
+        }
+        deletionTask?.cancel()
+        guard keyboardDocument.isDeletionWaiting else { return }
+        deletionTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.refillDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.send(self.keyboardDocument.takeEdit())
+        }
+    }
+
+    private func send(_ edit: KeyboardDocument.Edit) {
+        isEditingWithKeyboard = true
+        for _ in 0..<edit.deletions { deleteBackward() }
+        insertText(edit.insertion)
+        isEditingWithKeyboard = false
+    }
+
+    private func resetKeyboardDocument() {
+        guard keyboardDocument != KeyboardDocument() else { return }
+        keyboardDocument = KeyboardDocument()
+        onKeyboardDocumentReset?()
+    }
+
+    /// Other input is about to go out: what was being composed goes first, to where it was typed.
+    private func settleKeyboardDocument() {
+        let composed = keyboardDocument.unmarkText().insertion
+        resetKeyboardDocument()
+        if !composed.isEmpty { deliver(.text(composed)) }
+    }
+
     /// Text from the software keyboard, an input method or dictation.
     public func insertText(_ text: String) {
         guard acceptsInput, !text.isEmpty else { return }
@@ -2102,6 +2154,7 @@ public final class SessionModel: Identifiable {
     /// (typing straight after ⌘V, letting go of ⌘) is held and follows the paste's keys, so the remote
     /// machine sees everything in the order it was done.
     private func bringClipboardOver(_ text: String) {
+        settleKeyboardDocument()
         // The keys are settled now, while ⌘ is (or is not) held, not when the clipboard has arrived.
         let keys = pasteKeys()
         pastesInFlight += 1
@@ -2162,6 +2215,7 @@ public final class SessionModel: Identifiable {
     }
 
     private func deliver(_ event: InputEvent, isSecret: Bool = false) {
+        if !isEditingWithKeyboard, event.mayMoveInsertionPoint { settleKeyboardDocument() }
         switch event {
         case .pointer(let pointer):
             // While a drag of this device's files is over the picture, its place is the pointer's
@@ -2373,6 +2427,19 @@ extension SessionModel: FileDragHost {
 
     func showFileDragNotice(_ banner: SessionBanner) {
         show(banner)
+    }
+}
+
+extension InputEvent {
+    /// Whether the remote computer may type somewhere else after this: anything but a pointer that
+    /// moves with no button down, and scrolling.
+    fileprivate var mayMoveInsertionPoint: Bool {
+        switch self {
+        case .pointer(let pointer): !pointer.buttons.isEmpty
+        // Keys are let go of when the app is left for a moment, as when dictation starts.
+        case .scroll, .gesture, .releaseAll: false
+        case .key, .text, .touch: true
+        }
     }
 }
 

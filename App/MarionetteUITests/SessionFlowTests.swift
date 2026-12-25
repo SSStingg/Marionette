@@ -250,6 +250,22 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-studio-mac.local"].waitToExist()
     }
 
+    /// The keyboard repeats a held Delete only while it sees text before the insertion point.
+    @MainActor
+    func testHoldingDeleteOnTheSystemKeyboardRepeats() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.showInputPanel("System Keyboard")
+        let delete = app.keyboards.keys["delete"].firstMatch.waitToExist()
+        // iPadOS's own row over a text view's keyboard has nothing to act on.
+        XCTAssertFalse(app.buttons["assistantUndo"].exists)
+        delete.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2)
+        XCTAssertGreaterThan(app.keyPresses, 5)
+        // The keyboard would otherwise make a full stop of two spaces after a word.
+        for key in ["h", "i", "space", "space"] { app.keyboards.keys[key].tap() }
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "typed “hi  ”"))
+    }
+
     /// A key on the bar acts when the finger lifts from it, not when it lands to scroll the bar.
     @MainActor
     func testScrollingTheKeyBarTypesNothing() {
