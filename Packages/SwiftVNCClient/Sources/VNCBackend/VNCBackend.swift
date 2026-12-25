@@ -458,7 +458,7 @@ final class VNCSessionCore: Sendable, InputSink {
                 }
             case .text(let text) where shared.keyStyle == .mac:
                 // Plain VNC does not say which layout the Mac has.
-                for stroke in MacTyping.strokes(for: text, inputSource: nil, held: Array(shared.keysDown.values)) {
+                for stroke in MacTyping.strokes(for: text, layout: .us, held: Array(shared.keysDown.values)) {
                     actions.append { $0.sendKey(keysym: stroke.keysym, isDown: stroke.isDown) }
                 }
             case .text(let text):

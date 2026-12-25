@@ -207,8 +207,9 @@ final class ARDSessionCore: Sendable, InputSink {
         /// Its reports on every leg follow within a second.
         var lastAnswerAt: ContinuousClock.Instant?
         var isSecureInputActive: Bool?
-        /// The Mac's input source identifier, once it has said.
-        var inputSource: String?
+        /// `nil` when the Mac's is one macOS does not come with. Taken to be the US one until the Mac has
+        /// named one: while an input method is on, it names only that.
+        var keyMap: MacKeyMap? = .us
         /// The Mac's own displays are asleep (status 5) rather than awake (status 6).
         var areRemoteDisplaysAsleep = false
         /// The Mac said it takes no input from this viewer (status 10) and has not said otherwise since.
@@ -479,7 +480,7 @@ final class ARDSessionCore: Sendable, InputSink {
                     messages.append(keyMessage(keysym: keysym, isDown: false, &shared))
                 }
             case .text(let text) where keyStyle == .mac:
-                for stroke in MacTyping.strokes(for: text, inputSource: shared.inputSource, held: Array(shared.keysDown.values)) {
+                for stroke in MacTyping.strokes(for: text, layout: shared.keyMap, held: Array(shared.keysDown.values)) {
                     messages.append(keyMessage(keysym: stroke.keysym, isDown: stroke.isDown, &shared))
                 }
             case .text(let text):
@@ -1515,5 +1516,12 @@ struct AudioDecoding {
             sampleRate: Double(Self.clockRate), channelCount: 2, samples: samples,
             presentationTime: anchor.arrival + .seconds(offset)
         ))
+    }
+}
+
+extension ARDSessionCore.Shared {
+    mutating func inputSourceChanged(to identifier: String) {
+        guard !identifier.isEmpty, !MacKeyMap.isInputMethod(identifier) else { return }
+        keyMap = MacKeyMap(inputSource: identifier)
     }
 }
