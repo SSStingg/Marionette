@@ -252,6 +252,21 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-studio-mac.local"].waitToExist()
     }
 
+    /// The first time the folded strip's handle fades, a tip says how to get it back; a tap on the
+    /// display does so, and the tip is not shown again.
+    @MainActor
+    func testATipSaysHowToBringBackTheHiddenControls() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.buttons["collapse-controls"].waitToExist().tap()
+        let tip = app.staticTexts["Controls Are Hidden"].waitToExist()
+        app.remoteDisplay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        let handle = app.buttons["expand-controls"].waitToExist(5)
+        XCTAssertFalse(tip.exists)
+        XCTAssertTrue(handle.waitForNonExistence(timeout: 12))
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+    }
+
     /// The keyboard repeats a held Delete only while it sees text before the insertion point.
     @MainActor
     func testHoldingDeleteOnTheSystemKeyboardRepeats() {
@@ -683,6 +698,8 @@ final class SessionFlowTests: XCTestCase {
         app.remoteDisplay.waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
         // Docked, the strip folds itself away, and nothing at the bottom becomes the Mac keyboard.
+        // Its handle fades 4 s after that, about when the app is first looked at; a touch keeps it.
+        app.remoteDisplay.tap()
         app.buttons["expand-controls"].waitToExist()
         XCTAssertFalse(app.buttons["collapse-controls"].exists)
         app.element("mac-keyboard").waitToExist()

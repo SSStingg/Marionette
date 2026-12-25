@@ -295,6 +295,14 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testHiddenControlsTip() {
+        capture("17b-session-hidden-controls-tip", scenario: "hp", autoConnect: true, extra: ["-session.controlsCollapsed", "YES"], settle: 1.5) { app in
+            waitForSession(app)
+            app.staticTexts["Controls Are Hidden"].waitToExist()
+        }
+    }
+
+    @MainActor
     func testSettings() {
         capture("26-settings") { app in
             app.buttons["computer-Studio Mac"].waitToExist()

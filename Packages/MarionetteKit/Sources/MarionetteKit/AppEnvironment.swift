@@ -52,7 +52,7 @@ public struct LaunchOptions: Sendable, Hashable {
     /// (zoom, display size, input received), also against a real computer, and the Apple back end
     /// prints its trace to the console. Implied by UI-test mode.
     public var reportsDiagnostics: Bool { isUITestMode || wantsDiagnostics }
-    /// Whether the app may ask for a review or a donation. Not where `-MarionetteDiagnostics` was
+    /// Whether the app may ask for a review or a donation, and show its tips. Not where `-MarionetteDiagnostics` was
     /// asked for: that is a test against a real computer, in an app that has counted its earlier
     /// runs, and a prompt would come up over what the test is looking at.
     public var allowsSupportPrompts: Bool { !wantsDiagnostics }

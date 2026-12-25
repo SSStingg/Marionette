@@ -4,6 +4,7 @@
 import RemoteDesktopCore
 import RemoteDesktopInteraction
 import SwiftUI
+import TipKit
 import UIKit
 import MarionetteKit
 
@@ -26,6 +27,7 @@ struct ControlStrip: View {
     /// The side the system stands its bars up along, if it does.
     var barEdge: HorizontalEdge?
 
+    private let hiddenControlsTip = HiddenControlsTip()
     @Namespace private var glass
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,6 +91,29 @@ struct ControlStrip: View {
         // Like the session's title bar, the strip is dark glass with light glyphs in either
         // appearance: it floats over a remote screen and its black surround, and has to read on both.
         .environment(\.colorScheme, .dark)
+        .overlay(alignment: .bottomTrailing) {
+            if showsHiddenControlsTip {
+                TipView(hiddenControlsTip)
+                    .frame(maxWidth: 340)
+                    // The strip under it is only as high as its padding.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 12 + leadingInset)
+                    .padding(.trailing, 12 + trailingInset)
+                    .padding(.bottom, bottom)
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: ui.isControlsHandleVisible) { _, isVisible in
+            // The touch that brought the handle back is what the tip asks for.
+            if isVisible, collapsed { hiddenControlsTip.invalidate(reason: .actionPerformed) }
+        }
+    }
+
+    /// In place of the handle, the first time it has faded.
+    private var showsHiddenControlsTip: Bool {
+        let ui = session.uiState
+        return ui.areControlsCollapsed && !ui.isControlsHandleVisible && !voiceOverEnabled && session.phase == .connected
     }
 
     private func alignment(collapsed: Bool, vertical: Bool) -> Alignment {
@@ -344,6 +369,14 @@ struct ControlStrip: View {
             }
         }
     }
+}
+
+/// Said once, when the handle of the folded control strip fades for the first time and nothing on
+/// screen shows how to get the controls back.
+struct HiddenControlsTip: Tip {
+    var title: Text { Text("Controls Are Hidden") }
+    var message: Text? { Text("Tap the display to show them again.") }
+    var image: Image? { Image(systemName: "hand.tap") }
 }
 
 /// A plain glyph button that dims while it cannot be used, as the system's bar buttons do.
