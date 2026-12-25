@@ -38,18 +38,17 @@ final class SupportTests: XCTestCase {
         app.buttons["computer-Studio Mac"].waitToExist()
     }
 
-    /// Opens the sheet from the library's toolbar, which a narrow bar keeps in its More menu.
+    /// Opens the page from Settings.
     @MainActor
     private func openSupportUs(_ app: XCUIApplication) {
-        app.buttons["computer-Studio Mac"].waitToExist()
-        if !app.buttons["Support Us"].exists { app.buttons["More"].firstMatch.tap() }
-        app.buttons["Support Us"].waitToExist().tap()
+        app.openSettingsPage("support-us")
         app.element("support-message").waitToExist()
     }
 
     @MainActor
     private func closeSupportUs(_ app: XCUIApplication) {
-        app.buttons["Done"].tap()
+        if app.buttons["BackButton"].exists { app.buttons["BackButton"].tap() }
+        app.buttons["Done"].waitToExist().tap()
         XCTAssertTrue(app.element("support-message").waitForNonExistence(timeout: 5))
     }
 

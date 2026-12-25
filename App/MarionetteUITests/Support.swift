@@ -26,6 +26,20 @@ extension XCUIApplication {
 
     var remoteDisplay: XCUIElement { element("remote-display") }
 
+    /// Opens Settings from the library.
+    func openSettings() {
+        buttons["computer-Studio Mac"].waitToExist()
+        buttons["Settings"].waitToExist().tap()
+        switches["natural-scrolling"].waitToExist()
+    }
+
+    /// Opens a page of Settings by its row: "ssh-keys" or "support-us".
+    func openSettingsPage(_ row: String) {
+        openSettings()
+        for _ in 0..<6 where !buttons[row].isHittable { swipeUp() }
+        buttons[row].waitToExist().tap()
+    }
+
     /// Answers iOS's "Allow Paste?" if it comes up (the clipboard was set by another app).
     func allowPasteIfAsked() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

@@ -250,19 +250,8 @@ struct LibraryView: View {
                 BarButtonTipPresenter.dismissShown { editor = library.editorForNewComputer() }
             }
         }
-        ToolbarItem(placement: .secondaryAction) {
-            Button("How to Turn On Screen Sharing", systemImage: "questionmark.circle") { BarButtonTipPresenter.dismissShown { helpTopic = .enableScreenSharing } }
-        }
-        ToolbarItem(placement: .secondaryAction) {
+        ToolbarItem(placement: .topBarTrailing) {
             Button("Settings", systemImage: "gear") { BarButtonTipPresenter.dismissShown { showsSettings = true } }
-        }
-        ToolbarItem(placement: .secondaryAction) {
-            Button("SSH Keys", systemImage: "key") { BarButtonTipPresenter.dismissShown { showsSSHKeys = true } }
-        }
-        ToolbarItem(placement: .secondaryAction) {
-            Section {
-                Button("Support Us", systemImage: "heart", action: showSupport)
-            }
         }
     }
 
@@ -275,9 +264,7 @@ struct LibraryView: View {
         Button("Delete", systemImage: "trash", role: .destructive) { BarButtonTipPresenter.dismissShown { pendingDeletion = item } }
     }
 
-    /// Having looked at the sheet answers the tip like "Not Now", wherever the sheet was opened from.
     private func showSupport() {
-        support.donationPostponed()
         BarButtonTipPresenter.dismissShown { showsSupport = true }
     }
 

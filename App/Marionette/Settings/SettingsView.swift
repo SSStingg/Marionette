@@ -6,7 +6,7 @@ import SwiftUI
 import UIKit
 import MarionetteKit
 
-/// App-wide settings: input, the display, the clipboard, and the licences of what it is built from.
+/// App-wide settings, the SSH keys, and what the app is built from and lives on.
 struct SettingsView: View {
     let environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -83,6 +83,14 @@ struct SettingsView: View {
                 } header: {
                     Text("Clipboard Sharing")
                 }
+                Section {
+                    NavigationLink {
+                        SSHKeysPage(store: environment.sshKeys, hostKeys: environment.hostKeys, owner: environment.owner)
+                    } label: {
+                        Label("SSH Keys", systemImage: "key")
+                    }
+                    .accessibilityIdentifier("ssh-keys")
+                }
                 Section("About") {
                     LabeledContent("Version", value: version)
                     NavigationLink {
@@ -90,6 +98,12 @@ struct SettingsView: View {
                     } label: {
                         Label("Licences", systemImage: "doc.text")
                     }
+                    NavigationLink {
+                        SupportPage(support: environment.support)
+                    } label: {
+                        Label("Support Us", systemImage: "heart")
+                    }
+                    .accessibilityIdentifier("support-us")
                 }
             }
             .navigationTitle("Settings")

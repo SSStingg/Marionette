@@ -6,10 +6,26 @@ import SwiftUI
 import TipKit
 import MarionetteKit
 
-/// What Marionette asks of its users, which is nothing, and the donation they can make anyway.
+/// ``SupportPage`` as a sheet.
 struct SupportSheet: View {
     let support: SupportPrompts
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SupportPage(support: support)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        ConfirmButton { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+/// What Marionette asks of its users, which is nothing, and the donation they can make anyway.
+struct SupportPage: View {
+    let support: SupportPrompts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsConfetti = false
     @State private var isRestoring = false
@@ -26,63 +42,56 @@ struct SupportSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Marionette is free and open source software. We do not charge subscription fees, lock features behind payment, show ads or sell your data.")
-                        // Not asked of someone who already has.
-                        if !support.hasDonated {
-                            Text("If you found this app useful, please consider making a donation to support its development.")
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("support-message")
-                } header: {
-                    AppIconImage()
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, 12)
-                }
-                Section {
-                    if support.hasDonated {
-                        Label("Thank you for your support!", systemImage: "heart.fill")
-                            .accessibilityIdentifier("support-thanks")
-                    } else {
-                        ProductView(id: Donations.productID)
-                            .productViewStyle(.compact)
-                            // The text above has said what it is for.
-                            .productDescription(.hidden)
-                            // StoreKit's own capsule is filled with the row's colour in dark mode.
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
-                            .accessibilityIdentifier("donation")
-                    }
-                } footer: {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Marionette is free and open source software. We do not charge subscription fees, lock features behind payment, show ads or sell your data.")
+                    // Not asked of someone who already has.
                     if !support.hasDonated {
-                        Button("Restore Purchase") { Task { await restore() } }
-                            .font(.footnote)
-                            .disabled(isRestoring)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 8)
-                            .accessibilityIdentifier("restore-purchase")
+                        Text("If you found this app useful, please consider making a donation to support its development.")
                     }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("support-message")
+            } header: {
+                AppIconImage()
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 12)
             }
-            .navigationTitle("Support Us")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton { dismiss() }
+            Section {
+                if support.hasDonated {
+                    Label("Thank you for your support!", systemImage: "heart.fill")
+                        .accessibilityIdentifier("support-thanks")
+                } else {
+                    ProductView(id: Donations.productID)
+                        .productViewStyle(.compact)
+                        // The text above has said what it is for.
+                        .productDescription(.hidden)
+                        // StoreKit's own capsule is filled with the row's colour in dark mode.
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityIdentifier("donation")
+                }
+            } footer: {
+                if !support.hasDonated {
+                    Button("Restore Purchase") { Task { await restore() } }
+                        .font(.footnote)
+                        .disabled(isRestoring)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("restore-purchase")
                 }
             }
-            .onInAppPurchaseCompletion { _, result in
-                // A cancelled purchase and one waiting for a parent's approval are no donation yet.
-                guard case .success(.success(let transaction)) = result, await Donations.finish(transaction) else { return }
-                support.setDonated(true)
-                donationsMade += 1
-                // The button VoiceOver was on has gone, and the confetti says nothing.
-                AccessibilityNotification.Announcement(String(localized: "Thank you for your support!")).post()
-            }
+        }
+        .navigationTitle("Support Us")
+        .navigationBarTitleDisplayMode(.inline)
+        .onInAppPurchaseCompletion { _, result in
+            // A cancelled purchase and one waiting for a parent's approval are no donation yet.
+            guard case .success(.success(let transaction)) = result, await Donations.finish(transaction) else { return }
+            support.setDonated(true)
+            donationsMade += 1
+            // The button VoiceOver was on has gone, and the confetti says nothing.
+            AccessibilityNotification.Announcement(String(localized: "Thank you for your support!")).post()
         }
         .alert(
             restoreFailure == .nothingFound ? Text("No Donation Found") : Text("Couldn’t Restore the Purchase"),
@@ -102,6 +111,8 @@ struct SupportSheet: View {
                     .ignoresSafeArea()
             }
         }
+        // Having looked at it answers the tip that asks for a donation like "Not Now".
+        .onAppear { support.donationPostponed() }
         // The App Store's word as the sheet opens: a donation made on another device, or before the
         // app was installed again, may have reached this one since the launch.
         .task { support.setDonated(await Donations.isMade()) }
@@ -118,7 +129,7 @@ struct SupportSheet: View {
     }
 }
 
-extension SupportSheet {
+extension SupportPage {
     private func restore() async {
         isRestoring = true
         defer { isRestoring = false }

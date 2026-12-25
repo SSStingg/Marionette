@@ -5,9 +5,29 @@ import SwiftUI
 import UIKit
 import MarionetteKit
 
+/// ``SSHKeysPage`` as a sheet.
+struct SSHKeysView: View {
+    let store: SSHKeyStore
+    let hostKeys: any KnownHostsStore
+    let owner: OwnerAuthentication
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SSHKeysPage(store: store, hostKeys: hostKeys, owner: owner)
+                .toolbar {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    ToolbarItem(placement: .confirmationAction) {
+                        ConfirmButton { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
 /// The SSH keys this device can sign in with: make one, bring one in, hand out its public half. The
 /// SSH servers it trusts are one level down.
-struct SSHKeysView: View {
+struct SSHKeysPage: View {
     let store: SSHKeyStore
     let hostKeys: any KnownHostsStore
     let owner: OwnerAuthentication
@@ -17,75 +37,68 @@ struct SSHKeysView: View {
     @State private var problem: String?
     @State private var copiedKey: String?
     @State private var ownerCheck = OwnerCheck.unavailable
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let instructions = String(localized: "To sign in with a key, add its public key to ~/.ssh/authorized_keys on the computer.")
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            Section {
+                NavigationLink {
+                    KnownHostsView(store: hostKeys)
+                } label: {
+                    Label("Known Hosts", systemImage: "checkmark.shield")
+                }
+            }
+            if keys.isEmpty {
                 Section {
-                    NavigationLink {
-                        KnownHostsView(store: hostKeys)
-                    } label: {
-                        Label("Known Hosts", systemImage: "checkmark.shield")
+                    ContentUnavailableView {
+                        Label("No SSH Keys", systemImage: "key")
+                    } actions: {
+                        Button("New Key") { start(.new) }
+                            .buttonStyle(.borderedProminent).tint(.prominentFill)
                     }
+                    .listRowBackground(Color.clear)
                 }
-                if keys.isEmpty {
-                    Section {
-                        ContentUnavailableView {
-                            Label("No SSH Keys", systemImage: "key")
-                        } actions: {
-                            Button("New Key") { start(.new) }
-                                .buttonStyle(.borderedProminent).tint(.prominentFill)
-                        }
-                        .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(keys) { key in
+                        row(key)
                     }
-                } else {
-                    Section {
-                        ForEach(keys) { key in
-                            row(key)
-                        }
-                        .onDelete { offsets in
-                            // By name: deleting one reloads the list, and an index would then point elsewhere.
-                            let names = offsets.map { keys[$0].name }
-                            for name in names { perform { try store.delete(named: name) } }
-                        }
-                    } header: {
-                        Text("Keys")
-                    } footer: {
-                        Text(Self.instructions)
+                    .onDelete { offsets in
+                        // By name: deleting one reloads the list, and an index would then point elsewhere.
+                        let names = offsets.map { keys[$0].name }
+                        for name in names { perform { try store.delete(named: name) } }
                     }
+                } header: {
+                    Text("Keys")
+                } footer: {
+                    Text(Self.instructions)
                 }
             }
-            .navigationTitle("SSH Keys")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu("Add Key", systemImage: "plus") {
-                        Button("New Key", systemImage: "key") { start(.new) }
-                        Button("Import Existing Key", systemImage: "square.and.arrow.down") { start(.importing) }
-                    }
-                    .accessibilityIdentifier("add-ssh-key")
+        }
+        .navigationTitle("SSH Keys")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu("Add Key", systemImage: "plus") {
+                    Button("New Key", systemImage: "key") { start(.new) }
+                    Button("Import Existing Key", systemImage: "square.and.arrow.down") { start(.importing) }
                 }
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-                ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton { dismiss() }
-                }
+                .accessibilityIdentifier("add-ssh-key")
             }
-            .sheet(item: $form, onDismiss: reload) { model in
-                SSHKeyFormView(model: model)
-            }
-            .alert("SSH Key", item: $problem) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { problem in
-                Text(problem)
-            }
-            .onAppear {
-                ownerCheck = owner.check()
-                reload()
-            }
+        }
+        .sheet(item: $form, onDismiss: reload) { model in
+            SSHKeyFormView(model: model)
+        }
+        .alert("SSH Key", item: $problem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { problem in
+            Text(problem)
+        }
+        .onAppear {
+            ownerCheck = owner.check()
+            reload()
         }
     }
 

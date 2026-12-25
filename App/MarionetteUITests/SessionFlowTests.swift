@@ -390,8 +390,7 @@ final class SessionFlowTests: XCTestCase {
     @MainActor
     func testSettingsInputAndClipboard() {
         let app = XCUIApplication.marionette()
-        app.buttons["computer-Studio Mac"].waitToExist()
-        openLibraryMenuItem(app, "Settings")
+        app.openSettings()
         let natural = app.switches["natural-scrolling"].waitToExist()
         XCTAssertEqual(natural.value as? String, "1", "natural scrolling is on by default")
         // Below the fold of the iPad's sheet.
@@ -399,14 +398,12 @@ final class SessionFlowTests: XCTestCase {
         for _ in 0..<4 where !automatically.isHittable { app.swipeUp() }
         automatically.waitToExist().tap()
         app.buttons["When You Paste"].waitToExist().tap()
-        XCTAssertFalse(app.buttons["SSH Keys"].exists, "SSH keys have their own page")
     }
 
     @MainActor
     func testSSHKeysAreMadeImportedAndListed() {
         let app = XCUIApplication.marionette()
-        app.buttons["computer-Studio Mac"].waitToExist()
-        openLibraryMenuItem(app, "SSH Keys")
+        app.openSettingsPage("ssh-keys")
         app.staticTexts["No SSH Keys"].waitToExist()
 
         // A new key: an older type warns about its strength, and an unnamed key gets a generic name.
@@ -484,12 +481,6 @@ final class SessionFlowTests: XCTestCase {
     @MainActor
     private func flip(_ toggle: XCUIElement) {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-    }
-
-    @MainActor
-    private func openLibraryMenuItem(_ app: XCUIApplication, _ title: String) {
-        if !app.buttons[title].exists { app.buttons["More"].firstMatch.tap() }
-        app.buttons[title].waitToExist().tap()
     }
 
     /// A hardware keyboard's combinations go to the remote machine as key codes, not as text.
