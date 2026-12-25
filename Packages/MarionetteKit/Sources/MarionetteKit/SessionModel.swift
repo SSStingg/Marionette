@@ -1235,7 +1235,6 @@ public final class SessionModel: Identifiable {
                 viewSize: CGSize(width: viewport.viewSize.width, height: viewport.viewSize.height),
                 deviceScale: viewport.deviceScale,
                 contentFrame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
-                remoteScale: display?.scale ?? 1,
                 desktopOrigin: PixelPoint(x: Double(display?.frameInDesktop.x ?? 0), y: Double(display?.frameInDesktop.y ?? 0))
             )
         )
@@ -1566,7 +1565,6 @@ public final class SessionModel: Identifiable {
                 viewSize: CGSize(width: screen.size.width, height: screen.size.height),
                 deviceScale: screen.scale,
                 contentFrame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
-                remoteScale: display.scale,
                 desktopOrigin: PixelPoint(x: Double(display.frameInDesktop.x), y: Double(display.frameInDesktop.y))
             )
         )

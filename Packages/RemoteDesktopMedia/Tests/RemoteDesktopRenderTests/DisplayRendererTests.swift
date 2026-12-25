@@ -11,14 +11,12 @@ import Testing
 /// A 100 x 100 point view at one device pixel per point, so points and offscreen pixels coincide.
 private func geometry(
     content: CGRect = CGRect(x: 0, y: 0, width: 100, height: 100),
-    remoteScale: Double = 1,
     desktopOrigin: PixelPoint = .zero
 ) -> RenderGeometry {
     RenderGeometry(
         viewSize: CGSize(width: 100, height: 100),
         deviceScale: 1,
         contentFrame: content,
-        remoteScale: remoteScale,
         desktopOrigin: desktopOrigin
     )
 }
@@ -280,10 +278,10 @@ struct CursorCompositionTests {
         #expect(image[41, 41] == .magenta)
     }
 
-    @Test func cursorNeverShrinksBelowItsNaturalSize() throws {
+    @Test func cursorDoesNotShrinkWithTheDesktop() throws {
         // A 200 px display squeezed into 50 points: a quarter point per remote pixel.
         let renderer = DisplayRenderer()
-        renderer.setGeometry(geometry(content: CGRect(x: 0, y: 0, width: 50, height: 50), remoteScale: 2))
+        renderer.setGeometry(geometry(content: CGRect(x: 0, y: 0, width: 50, height: 50)))
         renderer.submit(try makeFrame(width: 200, height: 200) { _, _ in .grey })
         renderer.submit(CursorState(image: makeCursor(), position: PixelPoint(x: 100, y: 100)))
         let image = try render(renderer)
@@ -294,7 +292,7 @@ struct CursorCompositionTests {
         #expect(image[24, 24] == .grey)
     }
 
-    @Test func cursorGrowsWithTheDesktopWhenZoomedIn() throws {
+    @Test func cursorDoesNotGrowWithTheDesktopWhenZoomedIn() throws {
         // A 50 px display over 100 points: two points per remote pixel.
         let renderer = DisplayRenderer()
         renderer.setGeometry(geometry())
@@ -302,19 +300,19 @@ struct CursorCompositionTests {
         renderer.submit(CursorState(image: makeCursor(), position: PixelPoint(x: 10, y: 10)))
         let image = try render(renderer)
         #expect(image[20, 20] == .magenta)
-        #expect(image[35, 35] == .magenta)
-        #expect(image[36, 36] == .grey)
+        #expect(image[27, 27] == .magenta)
+        #expect(image[28, 28] == .grey)
         #expect(image[19, 19] == .grey)
     }
 
     @Test func highDensityCursorIsDrawnAtItsPointSize() throws {
-        // A 16 px image at scale 2 on a 2x display shown 1:1 in pixels covers 16 device pixels.
-        let renderer = try rendererWithGreyDesktop(geometry(remoteScale: 2))
+        // A 16 px image at scale 2 covers 8 points.
+        let renderer = try rendererWithGreyDesktop()
         renderer.submit(CursorState(image: makeCursor(side: 16, scale: 2), position: PixelPoint(x: 40, y: 40)))
         let image = try render(renderer)
         #expect(image[40, 40] == .magenta)
-        #expect(image[55, 55] == .magenta)
-        #expect(image[56, 56] == .grey)
+        #expect(image[47, 47] == .magenta)
+        #expect(image[48, 48] == .grey)
     }
 
     @Test func translucentCursorBlendsOverTheDesktop() throws {
@@ -346,12 +344,11 @@ struct CursorCompositionTests {
 @Suite struct CursorLayoutTests {
     private let image = makeCursor(side: 32, hotspot: PixelPoint(x: 4, y: 8), scale: 2)
 
-    @Test func scalesWithTheDesktopAboveNaturalSize() throws {
-        // 2x remote display at three points per remote pixel: six times natural size.
+    /// A phone showing a whole desktop, the display pixel for point, and zoomed in to six points a pixel.
+    @Test(arguments: [0.15, 1, 6]) func keepsItsNaturalSizeAtEveryZoom(pointsPerPixel: Double) throws {
         let geometry = RenderGeometry(
             viewSize: CGSize(width: 300, height: 300),
-            contentFrame: CGRect(x: 30, y: 60, width: 300, height: 300),
-            remoteScale: 2
+            contentFrame: CGRect(x: 30, y: 60, width: 100 * pointsPerPixel, height: 100 * pointsPerPixel)
         )
         let frame = try #require(CursorLayout.frame(
             pointer: PixelPoint(x: 10, y: 20),
@@ -359,30 +356,11 @@ struct CursorCompositionTests {
             geometry: geometry,
             displayPixelSize: PixelSize(width: 100, height: 100)
         ))
-        // 32 px at scale 2 is 16 points natural, times 6.
-        #expect(frame.width == 96)
-        #expect(frame.height == 96)
-        // Anchor (30 + 30, 60 + 60) minus the hotspot (2, 4) points times 6.
-        #expect(frame.minX == 48)
-        #expect(frame.minY == 96)
-    }
-
-    @Test func clampsToNaturalSizeWhenZoomedOut() throws {
-        let geometry = RenderGeometry(
-            viewSize: CGSize(width: 390, height: 300),
-            contentFrame: CGRect(x: 0, y: 28, width: 390, height: 244),
-            remoteScale: 2
-        )
-        let frame = try #require(CursorLayout.frame(
-            pointer: PixelPoint(x: 1280, y: 800),
-            image: image,
-            geometry: geometry,
-            displayPixelSize: PixelSize(width: 2560, height: 1600)
-        ))
-        #expect(frame.width == 16)
-        #expect(frame.height == 16)
-        #expect(abs(frame.minX - (195 - 2)) < 0.001)
-        #expect(abs(frame.minY - (28 + 122 - 4)) < 0.001)
+        // 32 px at scale 2 is 16 points.
+        #expect(frame.size == CGSize(width: 16, height: 16))
+        // The hotspot, (2, 4) points into the image, is on the pointer's place in the picture.
+        #expect(abs(frame.minX + 2 - (30 + 10 * pointsPerPixel)) < 0.001)
+        #expect(abs(frame.minY + 4 - (60 + 20 * pointsPerPixel)) < 0.001)
     }
 
     @Test func nothingToPlaceWithoutContent() {
@@ -590,7 +568,6 @@ struct CursorCompositionTests {
             viewSize: CGSize(width: 320, height: 200),
             deviceScale: 2,
             contentFrame: CGRect(x: 0, y: 0, width: 320, height: 200),
-            remoteScale: display.scale,
             desktopOrigin: PixelPoint(x: Double(display.frameInDesktop.x), y: Double(display.frameInDesktop.y))
         ))
         renderer.start(frames: session.frames(for: display.id), cursor: session.cursor())
