@@ -155,7 +155,7 @@ private extension RemoteSession {
 
         mac.sendKeyboardSource("com.apple.inputmethod.SCIM.ITABC")
         await until("the Chinese input source") {
-            core.shared.withLock { $0.keyboardSource?.inputSourceID == "com.apple.inputmethod.SCIM.ITABC" }
+            core.shared.withLock { $0.inputSource == "com.apple.inputmethod.SCIM.ITABC" }
         }
 
         // Plain punctuation (`.` → `。`) goes out with its virtual key code and keysym.
@@ -200,7 +200,7 @@ private extension RemoteSession {
         // Secure Input disables virtual key codes even while the IME is selected.
         mac.sendKeyboardSource("com.apple.inputmethod.SCIM.ITABC", isSecureInputActive: true)
         await until("secure input active") {
-            core.shared.withLock { $0.keyboardSource?.isSecureInputActive == true }
+            core.shared.withLock { $0.isSecureInputActive == true }
         }
         session.input.send(.text("."))
         await until("the secure-input text") { mac.sealedInput.count >= 18 }
@@ -212,7 +212,7 @@ private extension RemoteSession {
         // are not remapped through US key positions.
         mac.sendKeyboardSource("com.apple.keylayout.German", isSecureInputActive: false)
         await until("the German layout") {
-            core.shared.withLock { $0.keyboardSource?.inputSourceID == "com.apple.keylayout.German" }
+            core.shared.withLock { $0.inputSource == "com.apple.keylayout.German" }
         }
         session.input.send(.text("."))
         await until("the German-layout text") { mac.sealedInput.count >= 20 }
