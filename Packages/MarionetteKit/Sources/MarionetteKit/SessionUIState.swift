@@ -178,6 +178,8 @@ public struct SessionPreferences: Sendable, Hashable {
     public var avoidsCamera = false
     /// Return follows the login password when the paste control types it.
     public var pressesReturnAfterLoginPassword = false
+    /// ⌥Tab on a hardware keyboard is ⌘Tab on a Mac.
+    public var optionTabIsCommandTab = false
 
     public static let pointerSpeedRange: ClosedRange<Double> = 0.5...2.0
 
@@ -201,6 +203,7 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let displayZoomKey = "display.zoom"
     private static let avoidsCameraKey = "display.avoidsCamera"
     private static let returnAfterLoginPasswordKey = "input.returnAfterLoginPassword"
+    private static let optionTabKey = "input.optionTabIsCommandTab"
 
     public init(defaults: UserDefaults) {
         if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
@@ -231,6 +234,7 @@ public struct SessionPreferences: Sendable, Hashable {
         if let raw = defaults.string(forKey: Self.displayZoomKey), let zoom = DisplayZoom(rawValue: raw) { displayZoom = zoom }
         avoidsCamera = defaults.bool(forKey: Self.avoidsCameraKey)
         pressesReturnAfterLoginPassword = defaults.bool(forKey: Self.returnAfterLoginPasswordKey)
+        optionTabIsCommandTab = defaults.bool(forKey: Self.optionTabKey)
     }
 
     public func save(to defaults: UserDefaults) {
@@ -257,6 +261,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(displayZoom.rawValue, forKey: Self.displayZoomKey)
         defaults.set(avoidsCamera, forKey: Self.avoidsCameraKey)
         defaults.set(pressesReturnAfterLoginPassword, forKey: Self.returnAfterLoginPasswordKey)
+        defaults.set(optionTabIsCommandTab, forKey: Self.optionTabKey)
     }
 
     public var gestureConfiguration: GestureConfiguration {

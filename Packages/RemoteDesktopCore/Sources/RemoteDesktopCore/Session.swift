@@ -67,6 +67,8 @@ public struct SessionInfo: Sendable, Hashable {
     /// it is the computer the password belongs to. Logins that only protect the password in
     /// transit (Diffie-Hellman, VNC's challenge) prove nothing about the server.
     public var isServerAuthenticated: Bool
+    /// The remote machine is known to be a Mac, and so to have a Mac's keys and shortcuts.
+    public var isMac: Bool
 
     public init(
         backendID: String,
@@ -75,7 +77,8 @@ public struct SessionInfo: Sendable, Hashable {
         securityDescription: String,
         isTunnelled: Bool,
         isEncrypted: Bool = false,
-        isServerAuthenticated: Bool = false
+        isServerAuthenticated: Bool = false,
+        isMac: Bool = false
     ) {
         self.backendID = backendID
         self.mode = mode
@@ -84,6 +87,7 @@ public struct SessionInfo: Sendable, Hashable {
         self.isTunnelled = isTunnelled
         self.isEncrypted = isEncrypted
         self.isServerAuthenticated = isServerAuthenticated
+        self.isMac = isMac
     }
 }
 

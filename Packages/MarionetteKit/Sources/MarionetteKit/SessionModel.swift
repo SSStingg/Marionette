@@ -2038,6 +2038,8 @@ public final class SessionModel: Identifiable {
 
     private func press(_ key: KeyCode, characters: String? = nil, charactersIgnoringModifiers: String? = nil, source: KeyboardState.Source = .onScreen) {
         keyboard.latchedModifiers = uiState.modifiers.activeModifiers
+        // As it is now: Settings can be open in a window beside this session.
+        if key == .tab { keyboard.optionTabIsCommandTab = info?.isMac == true && SessionPreferences(defaults: dependencies.defaults).optionTabIsCommandTab }
         let events = keyboard.keyDown(key, characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, source: source)
         send(events)
         if !events.isEmpty, KeyboardState.repeats(key) { startRepeating(key, source: source) }

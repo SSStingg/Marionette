@@ -52,6 +52,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("secondary-display-edge")
                     Toggle("Press Return After Login Password", isOn: $preferences.pressesReturnAfterLoginPassword)
                         .accessibilityIdentifier("return-after-login-password")
+                    Toggle("Use Option-Tab as Command-Tab", isOn: $preferences.optionTabIsCommandTab)
+                        .accessibilityIdentifier("option-tab-is-command-tab")
                 } header: {
                     Text("Input")
                 }
@@ -129,6 +131,7 @@ struct SettingsView: View {
                 stored.secondaryDisplayEdge = new.secondaryDisplayEdge
                 stored.clipboardMode = new.clipboardMode
                 stored.pressesReturnAfterLoginPassword = new.pressesReturnAfterLoginPassword
+                stored.optionTabIsCommandTab = new.optionTabIsCommandTab
                 stored.avoidsCamera = new.avoidsCamera
                 stored.displayZoom = new.displayZoom
                 stored.toolbarTools = new.toolbarTools

@@ -202,7 +202,8 @@ final class SimulatedSessionCore: Sendable, InputSink {
             securityDescription: String(localized: "Simulated", bundle: #bundle),
             isTunnelled: isTunnelled,
             isEncrypted: scenario.encryptsSession,
-            isServerAuthenticated: scenario.provesServerIdentity
+            isServerAuthenticated: scenario.provesServerIdentity,
+            isMac: true
         )
         engine = SimulatedEngine()
     }

@@ -185,6 +185,49 @@ private func up(_ key: KeyCode, _ characters: String? = nil, _ base: String? = n
         }
     }
 
+    @Test func optionTabIsCommandTabUntilOptionComesUp() {
+        var state = KeyboardState()
+        state.optionTabIsCommandTab = true
+        #expect(state.keyDown(.leftOption, source: .hardware) == [down(.leftOption)])
+        #expect(state.keyDown(.tab, source: .hardware) == [up(.leftOption), down(.leftCommand), down(.tab, nil, nil, .leftCommand)])
+        #expect(state.keyUp(.tab, source: .hardware) == [up(.tab, nil, nil, .leftCommand)])
+        // The app switcher stays open for more: a step back, and a letter without Option's character.
+        #expect(state.keyDown(.leftShift, source: .hardware) == [down(.leftShift, nil, nil, .leftCommand)])
+        #expect(state.keyDown(.tab, source: .hardware) == [down(.tab, nil, nil, [.leftShift, .leftCommand])])
+        #expect(state.keyUp(.tab, source: .hardware) == [up(.tab, nil, nil, [.leftShift, .leftCommand])])
+        #expect(state.keyUp(.leftShift, source: .hardware) == [up(.leftShift, nil, nil, .leftCommand)])
+        #expect(state.keyDown(.q, characters: "œ", charactersIgnoringModifiers: "q", source: .hardware) == [down(.q, "q", "q", .leftCommand)])
+        #expect(state.keyUp(.q, source: .hardware) == [up(.q, "q", "q", .leftCommand)])
+        // The system goes on calling it Option.
+        #expect(state.synchronize(flags: .option).isEmpty)
+        #expect(state.keyUp(.leftOption, source: .hardware) == [up(.leftCommand)])
+        #expect(state.isEmpty && state.hardwareModifiers.isEmpty)
+
+        // The next Option is Option again, and one whose key-up got lost is let go of as Command.
+        #expect(state.keyDown(.rightOption, source: .hardware) == [down(.rightOption)])
+        _ = state.keyDown(.tab, source: .hardware)
+        _ = state.keyUp(.tab, source: .hardware)
+        #expect(state.synchronize(flags: []) == [up(.rightCommand)])
+    }
+
+    @Test func optionTabIsLeftAloneOtherwise() {
+        for (isOn, modifiers, source) in [
+            (false, [KeyCode.leftOption], KeyboardState.Source.hardware), (true, [.leftOption, .leftControl], .hardware),
+            (true, [.leftOption, .leftCommand], .hardware), (true, [.leftOption], .onScreen), (true, [], .hardware),
+        ] {
+            var state = KeyboardState()
+            state.optionTabIsCommandTab = isOn
+            for key in modifiers { _ = state.keyDown(key, source: source) }
+            #expect(state.keyDown(.tab, source: source).count == 1)
+            #expect(modifiers.isEmpty || state.hardwareModifiers.hasOption)
+        }
+        var latched = KeyboardState()
+        latched.optionTabIsCommandTab = true
+        latched.latchedModifiers = .leftCommand
+        _ = latched.keyDown(.leftOption, source: .hardware)
+        #expect(latched.keyDown(.tab, source: .hardware) == [down(.tab, nil, nil, [.leftOption, .leftCommand])])
+    }
+
     @Test func aModifierKeyHeldOnScreenCountsLikeAHardwareOne() {
         var state = KeyboardState()
         #expect(state.keyDown(.leftOption, source: .onScreen) == [down(.leftOption)])

@@ -26,6 +26,8 @@ public struct KeyboardState: Sendable, Hashable {
         var source: Source
         /// The key that was sent for it; `nil` for fn, which never leaves this side.
         var sent: KeyCode?
+        /// What it counts as while it is held, if it is a modifier key.
+        var modifier: KeyModifiers? { (sent ?? key).modifier }
         var characters: String?
         var charactersIgnoringModifiers: String?
 
@@ -40,6 +42,10 @@ public struct KeyboardState: Sendable, Hashable {
     /// every key event; the latch sends the key events of its own modifier keys.
     public var latchedModifiers: KeyModifiers = []
 
+    /// Tab with Option held on a hardware keyboard is Tab with Command: iPadOS keeps ⌘Tab for itself.
+    /// Command then stands in for that Option until it comes up, as a Mac's app switcher needs.
+    public var optionTabIsCommandTab = false
+
     public init() {}
 
     /// Modifiers held right now, left and right told apart by the modifier keys themselves, plus
@@ -48,7 +54,7 @@ public struct KeyboardState: Sendable, Hashable {
     public var hardwareModifiers: KeyModifiers {
         var modifiers: KeyModifiers = capsLock ? .capsLock : []
         for press in presses {
-            if let flag = press.key.modifier { modifiers.formUnion(flag) }
+            if let flag = press.modifier { modifiers.formUnion(flag) }
         }
         return modifiers
     }
@@ -92,8 +98,10 @@ public struct KeyboardState: Sendable, Hashable {
             return [.key(event)]
         }
 
+        let switched = key == .tab && source == .hardware && optionTabIsCommandTab ? commandForOption() : []
         let held = modifiers
-        var produced = characters
+        // What Option made of the key does not hold for the Command that stands in for it.
+        var produced = source == .hardware && hasCommandForOption ? charactersIgnoringModifiers : characters
         var base = charactersIgnoringModifiers
         if source == .onScreen {
             // Caps lock capitalises letters only.
@@ -117,7 +125,7 @@ public struct KeyboardState: Sendable, Hashable {
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers
             )
         )
-        return [.key(event)]
+        return switched + [.key(event)]
     }
 
     /// A key came up. Returns one key-up naming what the key-down named, or nothing when that key is
@@ -221,7 +229,7 @@ public struct KeyboardState: Sendable, Hashable {
         let press = presses.remove(at: index)
         guard let sent = press.sent else { return [] }
         var held = modifiers
-        if let flag = press.key.modifier { held.subtract(flag) }
+        if let flag = press.modifier { held.subtract(flag) }
         if press.usedFunctionLayer { held.remove(.function) }
         return [
             .key(
@@ -234,6 +242,29 @@ public struct KeyboardState: Sendable, Hashable {
                 )
             ),
         ]
+    }
+
+    private var hasCommandForOption: Bool {
+        presses.contains { $0.key.modifier?.hasOption == true && $0.modifier?.hasCommand == true }
+    }
+
+    /// Lets go of Option on the remote side and presses Command there instead.
+    private mutating func commandForOption() -> [InputEvent] {
+        // A latched ⌘ or ⌃ counts too: it makes another shortcut of this, and the latch lets go of its own key.
+        guard hardwareModifiers.hasOption, !modifiers.hasCommand, !modifiers.hasControl else { return [] }
+        var events: [InputEvent] = []
+        for index in presses.indices where presses[index].source == .hardware {
+            let command: KeyCode
+            switch presses[index].key {
+            case .leftOption: command = .leftCommand
+            case .rightOption: command = .rightCommand
+            default: continue
+            }
+            events.append(.key(KeyEvent(key: presses[index].key, modifiers: modifiers.subtracting(presses[index].modifier ?? []), phase: .up)))
+            presses[index].sent = command
+            events.append(.key(KeyEvent(key: command, modifiers: modifiers.subtracting(presses[index].modifier ?? []), phase: .down)))
+        }
+        return events
     }
 
     private static func isLetter(_ key: KeyCode) -> Bool {

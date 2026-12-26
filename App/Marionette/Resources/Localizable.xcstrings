@@ -3382,6 +3382,16 @@
         }
       }
     },
+    "Use Option-Tab as Command-Tab" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Option-Tab 用作 Command-Tab"
+          }
+        }
+      }
+    },
     "Use SSH Tunnel" : {
       "localizations" : {
         "zh-Hans" : {

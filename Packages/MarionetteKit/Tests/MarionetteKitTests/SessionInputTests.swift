@@ -10,6 +10,26 @@ import Testing
 
 @MainActor
 @Suite struct SessionInputTests {
+    @Test func optionTabIsCommandTabIfSettingsSaysSo() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        let session = fixture.backend.sessions[0]
+        func tabPressed() -> KeyModifiers? {
+            model.keyDown(.leftOption, source: .hardware)
+            model.keyDown(.tab, source: .hardware)
+            model.keyUp(.tab, source: .hardware)
+            model.keyUp(.leftOption, source: .hardware)
+            return session.receivedInput.compactMap(\.key).last { $0.key == .tab }?.modifiers
+        }
+        #expect(tabPressed() == .leftOption)
+        // Changed in Settings while the session is open.
+        var preferences = SessionPreferences(defaults: fixture.defaults)
+        preferences.optionTabIsCommandTab = true
+        preferences.save(to: fixture.defaults)
+        #expect(tabPressed() == .leftCommand)
+        model.disconnect()
+    }
+
     @Test func aHardwareKeyIsOneDownAndOneUpHoweverLongItIsHeld() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
