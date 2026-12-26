@@ -170,6 +170,7 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
+        model.setHDREnabled(true)  // off by default in this fork
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
@@ -192,6 +193,7 @@ import Testing
         fixture.computer.display = .fitToDevice
         fixture.computer.hasSecondaryDisplay = true
         let model = fixture.makeModel()
+        model.setHDREnabled(true)  // off by default in this fork
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
@@ -220,6 +222,7 @@ import Testing
         let clock = CountingClock()
         fixture.clock = clock
         let model = fixture.makeModel(screenReported: false)
+        model.setHDREnabled(true)  // off by default in this fork
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.start()
         try await waitUntil { clock.sleeps > 0 }
@@ -237,6 +240,7 @@ import Testing
         fixture.computer.display = .fitToDevice
         fixture.computer.hasSecondaryDisplay = secondaryDisplay
         let model = fixture.makeModel()
+        model.setHDREnabled(true)  // off by default in this fork
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.start()
         try await waitUntil { model.connectionProgress >= 1 }
@@ -320,6 +324,7 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
+        model.setHDREnabled(true)  // off by default in this fork
         model.stageLayoutChanged(size: CGSize(width: 402, height: 874), safeArea: .zero, deviceScale: 3)
         model.windowScreenChanged(showsHDR: true)
         model.start()

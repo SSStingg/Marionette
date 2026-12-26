@@ -535,6 +535,17 @@ public struct AppleScreenSharingBackend: RemoteDesktopBackend {
         onTimeout: @escaping @Sendable () async -> Void,
         _ operation: @escaping @Sendable () async throws(ARDError) -> T
     ) async throws(TimedError) -> T {
+        // Whoever claims first decides: the timer claims before closing what the operation is
+        // using, and the operation's result is only taken if it claims first. Without the claim,
+        // a success racing the deadline could be returned over a stream the timer just closed.
+        let claimed = Mutex(false)
+        @Sendable func claim() -> Bool {
+            claimed.withLock { claimed in
+                if claimed { return false }
+                claimed = true
+                return true
+            }
+        }
         let work = Task { () -> Result<T, ARDError> in
             do throws(ARDError) {
                 return .success(try await operation())
@@ -548,6 +559,7 @@ public struct AppleScreenSharingBackend: RemoteDesktopBackend {
             } catch {
                 return false
             }
+            guard claim() else { return false }
             await onTimeout()
             work.cancel()
             return true
@@ -558,8 +570,15 @@ public struct AppleScreenSharingBackend: RemoteDesktopBackend {
             work.cancel()
             Task { await onTimeout() }
         }
+        let won = claim()
         timer.cancel()
         let timedOut = await timer.value
+        if !won {
+            // The timer claimed first and has closed what the operation was using, whatever the
+            // operation went on to report.
+            if Task.isCancelled { throw .failed(.cancelled) }
+            throw .timedOut
+        }
         switch result {
         case .success(let value):
             return value

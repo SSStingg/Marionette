@@ -75,11 +75,11 @@ public final class FrameMailbox: Sendable, AsyncSequence {
         resume?.0.resume(returning: resume?.1)
     }
 
-    /// Ends the sequence. A waiting consumer receives `nil`.
+    /// Ends the sequence. A frame already pending is still delivered first; a waiting consumer
+    /// (which by construction has nothing pending) receives `nil`.
     public func finish() {
         let waiter = state.withLock { state -> CheckedContinuation<DisplayFrame?, Never>? in
             state.isFinished = true
-            state.pending = nil
             defer { state.waiter = nil }
             return state.waiter
         }
@@ -157,6 +157,11 @@ public final class FrameHub: Sendable {
     }
 
     private let state = Mutex(State())
+    /// Serialises delivery, so concurrent publishers cannot reach a subscriber out of sequence
+    /// order, and a replay cannot overtake (or be overtaken by) a live frame. Held across the
+    /// mailbox calls, which never block: publishing only merges damage and schedules the
+    /// consumer. Mutators take `state` inside this lock, never the other way round.
+    private let delivery = Mutex<Void>(())
 
     public init() {}
 
@@ -166,44 +171,50 @@ public final class FrameHub: Sendable {
 
     public func subscribe() -> FrameMailbox {
         let mailbox = FrameMailbox()
-        let (replay, finished): (DisplayFrame?, Bool) = state.withLock { state in
-            if !state.isFinished {
-                state.subscribers.removeAll { $0.mailbox == nil }
-                state.subscribers.append(Subscriber(mailbox: mailbox))
+        delivery.withLock { _ in
+            let (replay, finished): (DisplayFrame?, Bool) = state.withLock { state in
+                if !state.isFinished {
+                    state.subscribers.removeAll { $0.mailbox == nil }
+                    state.subscribers.append(Subscriber(mailbox: mailbox))
+                }
+                var replay = state.latest
+                if let size = replay?.pixelSize { replay?.damage = .full(size) }
+                return (replay, state.isFinished)
             }
-            var replay = state.latest
-            if let size = replay?.pixelSize { replay?.damage = .full(size) }
-            return (replay, state.isFinished)
+            if let replay { mailbox.publish(replay) }
+            if finished { mailbox.finish() }
         }
-        if let replay { mailbox.publish(replay) }
-        if finished { mailbox.finish() }
         return mailbox
     }
 
     /// Publishes a frame to every subscriber, stamping its sequence number.
     public func publish(_ frame: DisplayFrame) {
-        let (stamped, targets): (DisplayFrame, [FrameMailbox]) = state.withLock { state in
-            state.sequence += 1
-            var stamped = frame
-            stamped.sequence = state.sequence
-            state.latest = stamped
-            let live = state.subscribers.compactMap(\.mailbox)
-            if live.count != state.subscribers.count {
-                state.subscribers.removeAll { $0.mailbox == nil }
+        delivery.withLock { _ in
+            let (stamped, targets): (DisplayFrame, [FrameMailbox]) = state.withLock { state in
+                state.sequence += 1
+                var stamped = frame
+                stamped.sequence = state.sequence
+                state.latest = stamped
+                let live = state.subscribers.compactMap(\.mailbox)
+                if live.count != state.subscribers.count {
+                    state.subscribers.removeAll { $0.mailbox == nil }
+                }
+                return (stamped, live)
             }
-            return (stamped, live)
+            for target in targets { target.publish(stamped) }
         }
-        for target in targets { target.publish(stamped) }
     }
 
     /// Ends every subscriber's sequence. Later subscribers receive the last frame, then the end.
     public func finish() {
-        let targets: [FrameMailbox] = state.withLock { state in
-            state.isFinished = true
-            defer { state.subscribers.removeAll() }
-            return state.subscribers.compactMap(\.mailbox)
+        delivery.withLock { _ in
+            let targets: [FrameMailbox] = state.withLock { state in
+                state.isFinished = true
+                defer { state.subscribers.removeAll() }
+                return state.subscribers.compactMap(\.mailbox)
+            }
+            for target in targets { target.finish() }
         }
-        for target in targets { target.finish() }
     }
 }
 

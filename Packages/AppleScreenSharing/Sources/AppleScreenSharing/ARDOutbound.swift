@@ -34,7 +34,11 @@ final class ARDOutbound: Sendable {
     /// Shared with the writer task, which outlives no one but starts before `self` is complete.
     private final class Box: Sendable {
         let state: Mutex<State>
-        init(_ state: sending State) { self.state = Mutex(state) }
+        let onFailure: @Sendable (ARDError) -> Void
+        init(_ state: sending State, onFailure: @escaping @Sendable (ARDError) -> Void) {
+            self.state = Mutex(state)
+            self.onFailure = onFailure
+        }
     }
 
     private let box: Box
@@ -46,7 +50,7 @@ final class ARDOutbound: Sendable {
     init(stream: any ByteStream, stallTimeout: Duration = .seconds(30), onFailure: @escaping @Sendable (ARDError) -> Void) {
         self.stallTimeout = stallTimeout
         let (queue, continuation) = AsyncStream.makeStream(of: Data.self)
-        let box = Box(State(continuation: continuation))
+        let box = Box(State(continuation: continuation), onFailure: onFailure)
         self.box = box
         writer = Task {
             for await chunk in queue {
@@ -145,8 +149,8 @@ final class ARDOutbound: Sendable {
 
     /// Queues one complete message.
     func send(_ message: Data) {
-        box.state.withLock { state in
-            guard state.failure == nil, let continuation = state.continuation else { return }
+        let failure: ARDError? = box.state.withLock { state in
+            guard state.failure == nil, let continuation = state.continuation else { return nil }
             // Waiting starts now if nothing was queued: an idle connection has made no progress to wait on.
             if state.queuedBytes == 0 { state.lastProgress = .now }
             if let sealer = state.sealer {
@@ -155,12 +159,24 @@ final class ARDOutbound: Sendable {
                     state.queuedBytes += sealed.count
                     continuation.yield(sealed)
                 } catch {
-                    state.failure = ARDError(error)
+                    // Sealing has failed for good, as a failed write has: nothing more will be
+                    // queued, and everyone waiting is told now rather than left to the stall
+                    // watchdog. What is already queued is still written.
+                    let failure = ARDError(error)
+                    state.failure = failure
+                    state.continuation?.finish()
+                    state.continuation = nil
+                    return failure
                 }
             } else {
                 state.queuedBytes += message.count
                 continuation.yield(message)
             }
+            return nil
+        }
+        if let failure {
+            box.onFailure(failure)
+            Self.releaseWaiters(box)
         }
     }
 

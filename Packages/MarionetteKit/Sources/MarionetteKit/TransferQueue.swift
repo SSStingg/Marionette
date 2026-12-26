@@ -201,6 +201,24 @@ public final class TransferQueue {
         }
     }
 
+    /// Moves `source` into `directory` under ``uniqueURL(forFileNamed:in:)``, returning where it
+    /// landed. Another queue (a second window's session downloading the same name) can claim the
+    /// chosen name between picking it and moving; that one collision is retried under the next
+    /// free name instead of failing the whole download.
+    nonisolated static func moveIntoPlace(_ source: URL, fileNamed name: String, in directory: URL) throws -> URL {
+        for attempt in 1...10 {
+            let final = uniqueURL(forFileNamed: name, in: directory)
+            do {
+                try FileManager.default.moveItem(at: source, to: final)
+                return final
+            } catch let error as CocoaError where error.code == .fileWriteFileExists && attempt < 10 {
+                continue
+            }
+        }
+        // The loop only falls through when the tenth attempt threw, which rethrows above.
+        throw CocoaError(.fileWriteFileExists)
+    }
+
     public func cancel(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }), items[index].isActive else { return }
         if current?.id == id {
@@ -361,9 +379,7 @@ public final class TransferQueue {
                     guard let self else { return }
                     let directory = self.destinationDirectory()
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    let final = Self.uniqueURL(forFileNamed: name, in: directory)
-                    try FileManager.default.moveItem(at: partial, to: final)
-                    received = final
+                    received = try Self.moveIntoPlace(partial, fileNamed: name, in: directory)
                 }
                 completed = true
                 self?.settle(id, as: .finished, localURL: received)

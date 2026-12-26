@@ -84,6 +84,9 @@ final class FileDropHandler: NSObject, UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
+        // After a drop the system may not call sessionDidEnd, and a later session could reuse this
+        // one's address: the cached names must not outlive the drop.
+        defer { current = nil }
         guard let model = view?.session, let location = location(of: session) else { return }
         let items = items(in: session)
         let (copies, continuation) = AsyncStream<StagedUpload?>.makeStream()

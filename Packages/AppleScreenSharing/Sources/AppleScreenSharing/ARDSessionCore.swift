@@ -42,6 +42,35 @@ final class ReadyGate: Sendable {
     }
 }
 
+/// A one-shot signal: `wait()` returns once `open()` has been called, whenever that is.
+final class OneShotGate: Sendable {
+    private struct State {
+        var isOpen = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    func open() {
+        let waiters: [CheckedContinuation<Void, Never>] = state.withLock { state in
+            state.isOpen = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let isOpen: Bool = state.withLock { state in
+                if !state.isOpen { state.waiters.append(continuation) }
+                return state.isOpen
+            }
+            if isOpen { continuation.resume() }
+        }
+    }
+}
+
 /// The time limits a session runs by. Tests shorten them.
 struct SessionTiming: Sendable {
     /// A Mac silently discards keyboard and pointer events for about two seconds after a login
@@ -234,6 +263,14 @@ final class ARDSessionCore: Sendable, InputSink {
         var heldInput: [Data] = []
         /// The latest pointer or touch move, waiting for a backed-up connection to drain.
         var pendingMove: (message: Data, kind: MoveKind)?
+        /// Input built but not yet delivered, in the order it was built. Building and delivering
+        /// are separate lock holds, so a mode change, suspension or finish can fall between them;
+        /// the queue lets that transition send everything built before it, in order, ahead of the
+        /// releases it makes.
+        var undeliveredInput: [(messages: [Data], move: MoveKind?)] = []
+        /// The input era, bumped by every transition that releases what is held: a delivery from
+        /// before it finds its messages already sent by the transition and does nothing.
+        var inputEpoch: UInt64 = 0
         var moveFlush: Task<Void, Never>?
         var inputFlush: Task<Void, Never>?
         /// Closes the connection once the session has ended; ``ARDSessionCore/closed()`` waits for it.
@@ -449,8 +486,8 @@ final class ARDSessionCore: Sendable, InputSink {
     func send(_ event: InputEvent) {
         var messages: [Data] = []
         var move: MoveKind?
-        shared.withLock { shared in
-            guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe else { return }
+        let epoch: UInt64 = shared.withLock { shared in
+            guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe else { return queueInput(messages, move: move, &shared) }
             let isTyping = switch event {
             // A modifier is part of a click, and is let go of right after it.
             case .key(let key): key.phase == .down && key.key?.modifier == nil
@@ -469,14 +506,14 @@ final class ARDSessionCore: Sendable, InputSink {
             case .key(let key):
                 let identity: KeyIdentity? = key.key.map(KeyIdentity.position)
                 if key.phase == .down {
-                    guard let keysym = Keysym.forEvent(key, style: keyStyle) else { return }
+                    guard let keysym = Keysym.forEvent(key, style: keyStyle) else { return queueInput(messages, move: move, &shared) }
                     let slot = identity ?? .symbol(keysym)
                     // A key already down goes down again only as a repeat (the Mac does not repeat a
                     // key a viewer holds), and as what it was pressed as.
                     if let pressed = shared.keysDown[slot] {
-                        guard key.isRepeat else { return }
+                        guard key.isRepeat else { return queueInput(messages, move: move, &shared) }
                         messages.append(keyMessage(keysym: pressed.keysym, virtualKeyCode: pressed.virtualKeyCode, isDown: true, &shared))
-                        return
+                        return queueInput(messages, move: move, &shared)
                     }
                     let virtualKeyCode = keyStyle == .mac ? key.key.flatMap(MacVirtualKeyCode.forKey) : nil
                     let pressed = PressedKey(keysym: keysym, virtualKeyCode: virtualKeyCode)
@@ -485,7 +522,7 @@ final class ARDSessionCore: Sendable, InputSink {
                 } else {
                     // Release what was pressed, whatever the event now says it types.
                     let slot = identity ?? Keysym.forEvent(key, style: keyStyle).map(KeyIdentity.symbol)
-                    guard let slot, let pressed = shared.keysDown.removeValue(forKey: slot) else { return }
+                    guard let slot, let pressed = shared.keysDown.removeValue(forKey: slot) else { return queueInput(messages, move: move, &shared) }
                     messages.append(keyMessage(keysym: pressed.keysym, virtualKeyCode: pressed.virtualKeyCode, isDown: false, &shared))
                 }
             case .text(let text) where keyStyle == .mac:
@@ -526,7 +563,7 @@ final class ARDSessionCore: Sendable, InputSink {
                     // A position on displays that no longer exist means nothing, but a press or
                     // release does: a lost release leaves the Mac's button down. It goes where
                     // the pointer last was.
-                    guard pointer.buttons != shared.buttonsDown else { return }
+                    guard pointer.buttons != shared.buttonsDown else { return queueInput(messages, move: move, &shared) }
                     shared.buttonsDown = pointer.buttons
                     shared.restingPointer = nil
                     messages.append(pointerMessage(
@@ -564,7 +601,7 @@ final class ARDSessionCore: Sendable, InputSink {
                 guard scroll.layoutGeneration == shared.layout.generation,
                       let position = Self.wirePosition(scroll.position, on: scroll.display, in: shared),
                       let placement = shared.placements[scroll.display]
-                else { return }
+                else { return queueInput(messages, move: move, &shared) }
                 defer {
                     if Self.isScrollOver(scroll), shared.buttonsDown.isEmpty { restPointer(on: scroll.display, &shared) }
                 }
@@ -586,21 +623,21 @@ final class ARDSessionCore: Sendable, InputSink {
                 switch phase {
                 case .began where !moves:
                     shared.isScrollBeginHeld = true
-                    return
+                    return queueInput(messages, move: move, &shared)
                 case .changed where shared.isScrollBeginHeld:
-                    guard moves else { return }
+                    guard moves else { return queueInput(messages, move: move, &shared) }
                     shared.isScrollBeginHeld = false
                     phase = .began
                 case .ended, .cancelled:
                     // Fingers that touched and lifted without moving scrolled nothing.
                     if shared.isScrollBeginHeld {
                         shared.isScrollBeginHeld = false
-                        return
+                        return queueInput(messages, move: move, &shared)
                     }
                 default:
                     break
                 }
-                guard moves || phase != .none || momentum != .none else { return }
+                guard moves || phase != .none || momentum != .none else { return queueInput(messages, move: move, &shared) }
                 messages.append(ClientMessage.scroll(
                     deltaX: Int32(clamping: Int(wholeX)), deltaY: Int32(clamping: Int(wholeY)), x: position.x, y: position.y,
                     phase: phase.rawValue, momentumPhase: momentum.rawValue, flags: scroll.isPrecise ? .continuous : []
@@ -609,10 +646,10 @@ final class ARDSessionCore: Sendable, InputSink {
                 shared.restingPointer = nil
                 guard gesture.layoutGeneration == shared.layout.generation,
                       let position = Self.wirePosition(gesture.position, on: gesture.display, in: shared)
-                else { return }
+                else { return queueInput(messages, move: move, &shared) }
                 messages.append(contentsOf: Self.gestureMessages(gesture, x: position.x, y: position.y))
             case .touch(let touch):
-                guard shared.capabilities.touch.isAvailable else { return }
+                guard shared.capabilities.touch.isAvailable else { return queueInput(messages, move: move, &shared) }
                 shared.restingPointer = nil
                 guard touch.layoutGeneration == shared.layout.generation,
                       let placement = shared.placements[touch.display],
@@ -621,13 +658,13 @@ final class ARDSessionCore: Sendable, InputSink {
                     // Fingers on displays that no longer exist mean nothing; the ones still down
                     // where they last were are let go, or they would stay down on the Mac.
                     messages = releaseTouches(&shared)
-                    return
+                    return queueInput(messages, move: move, &shared)
                 }
                 if let held = shared.touches, held.screen != placement.screen {
                     messages = releaseTouches(&shared)
                 }
                 let contacts = Self.digitizerContacts(touch.contacts, in: frame)
-                guard !contacts.isEmpty else { return }
+                guard !contacts.isEmpty else { return queueInput(messages, move: move, &shared) }
                 let down = contacts.filter(\.isTouching)
                 if let held = shared.touches, down.count == contacts.count, down.map(\.identifier) == held.contacts.map(\.identifier) {
                     move = .touch
@@ -637,8 +674,9 @@ final class ARDSessionCore: Sendable, InputSink {
             case .releaseAll:
                 messages = releaseEverything(&shared)
             }
+            return queueInput(messages, move: move, &shared)
         }
-        deliverInput(messages, move: move)
+        deliverInput(epoch: epoch)
         if case .pointer = event {
             cursorUpdates.send(shared.withLock { $0.cursor })
         }
@@ -646,16 +684,42 @@ final class ARDSessionCore: Sendable, InputSink {
 
     func deliverRawInput(_ messages: [Data]) {
         // Raw input may press a button this session does not know is down; no nudge follows it.
-        guard shared.withLock({ shared in
+        let epoch: UInt64? = shared.withLock { shared in
             shared.restingPointer = nil
-            return !shared.state.isDisconnected
-        }) else { return }
-        deliverInput(messages)
+            guard !shared.state.isDisconnected else { return nil }
+            return queueInput(messages, &shared)
+        }
+        guard let epoch else { return }
+        deliverInput(epoch: epoch)
     }
 
     /// How much may wait to be written before pointer moves are coalesced: a few hundred moves'
     /// worth, well under a second on any path the session works on at all.
     static let inputBacklogLimit = 16 << 10
+
+    /// Queues built input for delivery and returns the era it belongs to. The lock is held.
+    private func queueInput(_ messages: [Data], move: MoveKind? = nil, _ shared: inout Shared) -> UInt64 {
+        if !messages.isEmpty { shared.undeliveredInput.append((messages, move)) }
+        return shared.inputEpoch
+    }
+
+    /// Sends everything queued or held, in the order it was built, ahead of `releases`, and ends
+    /// the input era. The lock is held. The transitions that let go of held keys and buttons call
+    /// this rather than clearing the queues: a press built before the transition must not land
+    /// after its release, and a release built before it must not be dropped, or the Mac keeps
+    /// that key or button down.
+    private func flushInputBeforeReleases(_ releases: [Data], _ shared: inout Shared) {
+        shared.inputEpoch &+= 1
+        var sendNow: [Data] = []
+        if let pending = shared.pendingMove { sendNow.append(pending.message) }
+        shared.pendingMove = nil
+        sendNow += shared.heldInput
+        shared.heldInput.removeAll()
+        for batch in shared.undeliveredInput { sendNow += batch.messages }
+        shared.undeliveredInput.removeAll()
+        sendNow += releases
+        for message in sendNow { connection.send(message) }
+    }
 
     /// Sends input messages now, or holds them until the Mac takes input. Order is kept either way.
     ///
@@ -663,27 +727,31 @@ final class ARDSessionCore: Sendable, InputSink {
     /// move of the same kind before it that has not gone out yet: the Mac would otherwise replay the
     /// whole old path once the path clears. Presses, releases, fingers landing or lifting, keys and
     /// gestures are never dropped, and a waiting move goes out ahead of them.
-    private func deliverInput(_ messages: [Data], move: MoveKind? = nil) {
-        guard !messages.isEmpty else { return }
+    private func deliverInput(epoch: UInt64) {
         let now = ContinuousClock.now
         let backlog = connection.queuedBytes
         shared.withLock { shared in
-            let sendNow: [Data]
-            if now >= shared.inputOpensAt {
-                if let move, backlog >= Self.inputBacklogLimit, let last = messages.last {
-                    let other = shared.pendingMove.flatMap { $0.kind == move ? nil : $0.message }
-                    shared.pendingMove = (last, move)
-                    scheduleMoveFlush(&shared)
-                    sendNow = other.map { [$0] } ?? []
+            // A transition since this input was built already sent it, ahead of its releases.
+            guard epoch == shared.inputEpoch, !shared.state.isDisconnected else { return }
+            let batches = shared.undeliveredInput
+            shared.undeliveredInput.removeAll()
+            var sendNow: [Data] = []
+            for batch in batches {
+                if now >= shared.inputOpensAt {
+                    if let move = batch.move, backlog >= Self.inputBacklogLimit, let last = batch.messages.last {
+                        let other = shared.pendingMove.flatMap { $0.kind == move ? nil : $0.message }
+                        shared.pendingMove = (last, move)
+                        scheduleMoveFlush(&shared)
+                        if let other { sendNow.append(other) }
+                    } else {
+                        sendNow += shared.heldInput + (shared.pendingMove.map { [$0.message] } ?? []) + batch.messages
+                        shared.heldInput.removeAll()
+                        shared.pendingMove = nil
+                    }
                 } else {
-                    sendNow = shared.heldInput + (shared.pendingMove.map { [$0.message] } ?? []) + messages
-                    shared.heldInput.removeAll()
-                    shared.pendingMove = nil
+                    shared.heldInput.append(contentsOf: batch.messages)
+                    scheduleInputFlush(&shared)
                 }
-            } else {
-                shared.heldInput.append(contentsOf: messages)
-                scheduleInputFlush(&shared)
-                sendNow = []
             }
             // Inside the lock, as everything that sends input is, so that a nudge cannot overtake it.
             for message in sendNow { connection.send(message) }
@@ -715,8 +783,11 @@ final class ARDSessionCore: Sendable, InputSink {
             guard let self else { return }
             self.shared.withLock { shared in
                 shared.moveFlush = nil
-                guard !shared.state.isDisconnected, let move = shared.pendingMove else { return }
+                guard let move = shared.pendingMove else { return }
                 shared.pendingMove = nil
+                // A move carries the buttons as they were when it was made; after a suspension or
+                // a switch to observing, sending it would press them again behind the releases.
+                guard !shared.state.isDisconnected, !shared.isSuspended, shared.controlMode != .observe else { return }
                 // Inside the lock, so nothing sent meanwhile can overtake it.
                 self.connection.send(move.message)
             }
@@ -1284,21 +1355,22 @@ final class ARDSessionCore: Sendable, InputSink {
     // MARK: Lifecycle
 
     func setSuspended(_ suspended: Bool) -> Bool {
-        let (changed, messages): (Bool, [Data]) = shared.withLock { shared in
-            guard !shared.state.isDisconnected, shared.isSuspended != suspended else { return (false, []) }
-            // Nothing may stay held on the Mac while the app cannot see it.
-            let releases = suspended ? releaseEverything(&shared) : []
+        let changed: Bool = shared.withLock { shared in
+            guard !shared.state.isDisconnected, shared.isSuspended != suspended else { return false }
             shared.isSuspended = suspended
             shared.state = suspended ? .suspended : .connected
-            if suspended { shared.suspendedAt = .now }
-            if !suspended {
+            if suspended {
+                shared.suspendedAt = .now
+                // Nothing may stay held on the Mac while the app cannot see it, and input built
+                // before the suspension goes out ahead of the releases, in this same lock.
+                flushInputBeforeReleases(releaseEverything(&shared), &shared)
+            } else {
                 shared.standardVideo.gaps = FrameGaps()
                 shared.mediaWatchEpoch = .now
                 shared.controlWatchEpoch = .now
             }
-            return (true, releases)
+            return true
         }
-        for message in messages { connection.send(message) }
         if changed { events.send(.stateChanged(suspended ? .suspended : .connected)) }
         return changed
     }
@@ -1310,18 +1382,33 @@ final class ARDSessionCore: Sendable, InputSink {
             var receiver: MediaStreamReceiver?
             var audio: AsyncStream<AudioChunk>.Continuation?
             var waiters: [CheckedContinuation<Result<[ClipboardItem], ARDError>, Never>]
-            var releases: [Data]
+            var teardownDone: OneShotGate
         }
         let teardown: Teardown? = shared.withLock { shared in
             guard !shared.state.isDisconnected else { return nil }
             let releases = releaseEverything(&shared)
             shared.state = .disconnected(reason)
+            // Let go of held keys and buttons before the connection closes, with any input built
+            // before the finish ahead of the releases, in this same lock: a press delivered after
+            // them would leave the Mac with the key or button down. Whatever ended the session,
+            // the connection may still carry these (a stalled stream or a bad message leaves it
+            // working), and where it cannot they are dropped unsent.
+            flushInputBeforeReleases(releases, &shared)
+            // Register the closing task in this same lock, before the teardown below runs:
+            // a concurrent disconnect() whose finish finds the session already disconnected
+            // must still find a closing task for closed() to wait on, not return while this
+            // connection still holds the Mac. The task itself waits for the teardown, so the
+            // connection still closes only after the releases have been sent.
+            let teardownDone = OneShotGate()
+            shared.closing = Task { [connection = self.connection, limit = self.timing.closeDrainLimit] in
+                await teardownDone.wait()
+                await connection.close(drainLimit: limit)
+            }
             // Capability objects refer back to this core.
             shared.capabilities = SessionCapabilities()
             shared.inputFlush?.cancel()
             shared.moveFlush?.cancel()
             shared.pointerNudge?.task.cancel()
-            shared.heldInput.removeAll()
             defer {
                 shared.hubs.removeAll()
                 shared.engineTask = nil
@@ -1331,16 +1418,13 @@ final class ARDSessionCore: Sendable, InputSink {
             }
             return Teardown(
                 hubs: Array(shared.hubs.values), task: shared.engineTask, receiver: shared.mediaReceiver,
-                audio: shared.audio, waiters: Array(shared.pasteboardWaiters.values), releases: releases
+                audio: shared.audio, waiters: Array(shared.pasteboardWaiters.values),
+                teardownDone: teardownDone
             )
         }
         guard let teardown else { return }
         fileTransfers.close()
         fileDrags.close()
-        // Let go of held keys and buttons before the connection closes. Whatever ended the session,
-        // the connection may still carry them (a stalled stream or a bad message leaves it working),
-        // and where it cannot they are dropped unsent.
-        for message in teardown.releases { connection.send(message) }
         teardown.receiver?.stop()
         teardown.task?.cancel()
         teardown.audio?.finish()
@@ -1356,8 +1440,7 @@ final class ARDSessionCore: Sendable, InputSink {
         cursorUpdates.finish()
         clipboardOffers.finish()
         ready.resolve(.failure(Self.connectionFailure(for: reason)))
-        let closing = Task { [connection, limit = timing.closeDrainLimit] in await connection.close(drainLimit: limit) }
-        shared.withLock { $0.closing = closing }
+        teardown.teardownDone.open()
     }
 
     /// Waits until the connection of a session that has ended is closed, so that a new connection
@@ -1369,7 +1452,7 @@ final class ARDSessionCore: Sendable, InputSink {
     /// The Mac's word on whether it takes this viewer's input. Without it the control capability is
     /// withdrawn, so a front end can say so instead of sending input that goes nowhere.
     func setRemoteControlAllowed(_ allowed: Bool) {
-        let update: (capabilities: SessionCapabilities, release: [Data])? = shared.withLock { shared in
+        let update: (capabilities: SessionCapabilities, epoch: UInt64)? = shared.withLock { shared in
             guard !shared.state.isDisconnected, shared.isControlRefused == allowed else { return nil }
             shared.isControlRefused = !allowed
             shared.capabilities.control = allowed && serverInit.flags?.contains(.observeOnly) != true
@@ -1377,12 +1460,13 @@ final class ARDSessionCore: Sendable, InputSink {
                 : .unavailable(.notPermitted)
             shared.capabilities.curtain = curtainCapability(for: shared)
             shared.capabilities.touch = touchCapability(for: shared)
-            // Touches stop being sent here, so fingers still down are let go now.
+            // Touches stop being sent here, so fingers still down are let go now. Queued in this
+            // lock, so a suspension or finish cannot overtake the release and drop it.
             let release = shared.capabilities.touch.isAvailable ? [] : releaseTouches(&shared)
-            return (shared.capabilities, release)
+            return (shared.capabilities, queueInput(release, &shared))
         }
         guard let update else { return }
-        deliverInput(update.release)
+        deliverInput(epoch: update.epoch)
         let capabilities = update.capabilities
         note(allowed ? "the Mac takes this viewer's input again" : "the Mac takes no input from this viewer")
         events.send(.capabilitiesChanged(capabilities))
@@ -1416,15 +1500,15 @@ final class ARDSessionCore: Sendable, InputSink {
 
     /// Whether the session is on the Mac's own screen, as a layout tells it.
     func setOnConsole(_ isOnConsole: Bool) {
-        let update: (capabilities: SessionCapabilities, release: [Data])? = shared.withLock { shared in
+        let update: (capabilities: SessionCapabilities, epoch: UInt64)? = shared.withLock { shared in
             guard !shared.state.isDisconnected, shared.isOnConsole != isOnConsole else { return nil }
             shared.isOnConsole = isOnConsole
             shared.capabilities.touch = touchCapability(for: shared)
             let release = shared.capabilities.touch.isAvailable ? [] : releaseTouches(&shared)
-            return (shared.capabilities, release)
+            return (shared.capabilities, queueInput(release, &shared))
         }
         guard let update else { return }
-        deliverInput(update.release)
+        deliverInput(epoch: update.epoch)
         events.send(.capabilitiesChanged(update.capabilities))
     }
 
@@ -1465,12 +1549,16 @@ final class ARDSessionCore: Sendable, InputSink {
     /// Switches control mode. Nothing stays held on the Mac when the viewer stops controlling it:
     /// an observer's input is dropped, its releases included.
     func setControlMode(_ mode: ControlMode) {
-        let releases: [Data] = shared.withLock { shared in
-            defer { shared.controlMode = mode }
-            return mode == .observe && shared.controlMode != .observe ? releaseEverything(&shared) : []
+        shared.withLock { shared in
+            if mode == .observe, shared.controlMode != .observe {
+                // Input built before the switch goes out ahead of the releases, in this same
+                // lock, so none of it lands behind them and leaves a key or button down.
+                flushInputBeforeReleases(releaseEverything(&shared), &shared)
+            }
+            shared.controlMode = mode
+            // Inside the lock too, so input from the new mode cannot overtake the switch itself.
+            connection.send(ClientMessage.setMode(AppleScreenSharingBackend.viewerMode(mode)))
         }
-        for message in releases { connection.send(message) }
-        connection.send(ClientMessage.setMode(AppleScreenSharingBackend.viewerMode(mode)))
     }
 
     static func disconnectReason(for error: ARDError) -> DisconnectReason {

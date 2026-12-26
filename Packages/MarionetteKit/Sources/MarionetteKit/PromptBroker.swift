@@ -194,7 +194,10 @@ public final class PromptBroker: PromptHandler, FallbackPromptHandler, SecretAcc
             }
         } onCancel: {
             Task { @MainActor in
-                if self.pending?.id == id { self.finish(with: .cancel) }
+                if self.pending?.id == id {
+                    self.pendingChoice = nil
+                    self.finish(with: .cancel)
+                }
             }
         }
     }
@@ -226,13 +229,17 @@ public final class PromptBroker: PromptHandler, FallbackPromptHandler, SecretAcc
         case (.sessionSelect, .sessionChoice(let choice)):
             pendingChoice = choice
         default:
-            break
+            // Declining ends the attempt; a choice answered earlier in it was never accepted.
+            if response == .cancel { pendingChoice = nil }
         }
         finish(with: response)
     }
 
     /// Declines the pending prompt, which ends the connection attempt.
     public func cancelPending() {
+        // Only a prompt actually waiting can be declined. With none waiting this is the
+        // sheet going away after an answer, and a choice just answered must survive it.
+        if continuation != nil { pendingChoice = nil }
         finish(with: .cancel)
     }
 
@@ -275,6 +282,13 @@ public final class PromptBroker: PromptHandler, FallbackPromptHandler, SecretAcc
     }
 
     // MARK: Session life cycle
+
+    /// A new connection attempt is starting. A session-select choice answered on an
+    /// earlier attempt that never connected was never accepted, so it is dropped rather
+    /// than taken as accepted if this attempt succeeds without asking.
+    public func connectionAttemptStarted() {
+        pendingChoice = nil
+    }
 
     /// The connection was established: whatever was sent is right. This is the only place saved
     /// secrets change: what the user asked to keep replaces them, and a saved one that was turned

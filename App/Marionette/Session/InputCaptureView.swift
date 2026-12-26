@@ -50,11 +50,9 @@ struct InputCapture: UIViewRepresentable {
         // After this update, not inside it: showing or hiding the keyboard makes UIKit move its
         // keyboard-tracking layout at once, which re-renders SwiftUI from within this update. On
         // iOS 27.1 (iPhone Duo) that re-entry traps the view graph in a cycle and the app freezes
-        // when the keyboard is hidden.
-        let wanted = takesKeyboard, visible = showsKeyboard
-        DispatchQueue.main.async { [weak view] in
-            view?.setKeyboard(wanted: wanted, visible: visible)
-        }
+        // when the keyboard is hidden. Queued through the view, so that of several updates in one
+        // turn only the last one's keyboard state is ever applied.
+        view.queueKeyboard(wanted: takesKeyboard, visible: showsKeyboard)
     }
 
     static func dismantleUIView(_ view: InputCaptureView, coordinator: ()) {
@@ -91,6 +89,19 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
     private var nextTouchID = 0
     private var wantsKeyboardFocus = false
     private var showsSoftwareKeyboard = false
+    /// Which queued keyboard request is the latest; earlier ones still waiting for their turn of
+    /// the main queue are dropped, so a state the interface has already moved past is never
+    /// applied on the way to the current one.
+    private var keyboardRequestGeneration = 0
+    /// The system keyboard is on its way up, down or to a new frame. A `reloadInputViews`, or
+    /// becoming or resigning first responder, in the middle of that animation can leave the
+    /// keyboard standing at half its height until it is closed and opened again, so a request
+    /// that arrives meanwhile waits for the animation to finish.
+    private var isKeyboardTransitionInFlight = false
+    private var pendingKeyboardRequest: (wanted: Bool, visible: Bool)?
+    /// Ends a transition whose finishing notification never comes (a hardware keyboard, where
+    /// only the bar of Mac keys moves), so a waiting request is never held for good.
+    private var keyboardTransitionFallback: Task<Void, Never>?
     /// Stands in for the keyboard while it should be hidden: the view stays first responder, so a
     /// hardware keyboard keeps working, but nothing appears on screen.
     private let emptyInputView = UIView(frame: .zero)
@@ -122,6 +133,7 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
             center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
             center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
             center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+            center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardDidHideNotification, object: nil)
             installPointerSupport()
             let fileDrops = FileDropHandler(view: self)
             addInteraction(UIDropInteraction(delegate: fileDrops))
@@ -402,13 +414,57 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
 
     // MARK: Software keyboard
 
-    func setKeyboard(wanted: Bool, visible: Bool) {
+    /// Applies a keyboard state on the next turn of the main queue, dropping any state queued
+    /// before it that has not run yet: only where the interface ended up is ever shown.
+    func queueKeyboard(wanted: Bool, visible: Bool) {
+        keyboardRequestGeneration += 1
+        let generation = keyboardRequestGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == keyboardRequestGeneration else { return }
+            setKeyboard(wanted: wanted, visible: visible)
+        }
+    }
+
+    private func setKeyboard(wanted: Bool, visible: Bool) {
+        // While the keyboard is moving, the latest request waits: applying it now would reload
+        // the input views (or take or give up first responder) in the middle of the animation,
+        // which can leave the keyboard at half its height. It is applied when the animation
+        // finishes, and a newer request replaces it meanwhile.
+        guard !isKeyboardTransitionInFlight else {
+            pendingKeyboardRequest = (wanted, visible)
+            return
+        }
+        applyKeyboard(wanted: wanted, visible: visible)
+    }
+
+    private func applyKeyboard(wanted: Bool, visible: Bool) {
         wantsKeyboardFocus = wanted
         if showsSoftwareKeyboard != visible {
             showsSoftwareKeyboard = visible
             if isFirstResponder { reloadInputViews() }
         }
         updateFirstResponder()
+    }
+
+    private func keyboardTransitionBegan(duration: TimeInterval) {
+        isKeyboardTransitionInFlight = true
+        keyboardTransitionFallback?.cancel()
+        keyboardTransitionFallback = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration + 0.2))
+            guard !Task.isCancelled else { return }
+            self?.keyboardTransitionEnded()
+        }
+    }
+
+    private func keyboardTransitionEnded() {
+        keyboardTransitionFallback?.cancel()
+        keyboardTransitionFallback = nil
+        guard isKeyboardTransitionInFlight else { return }
+        isKeyboardTransitionInFlight = false
+        if let pending = pendingKeyboardRequest {
+            pendingKeyboardRequest = nil
+            applyKeyboard(wanted: pending.wanted, visible: pending.visible)
+        }
     }
 
     private func updateFirstResponder() {
@@ -471,8 +527,26 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
     private var measuredTops: [(keyboard: CGRect, top: CGFloat)] = []
 
     @objc private func keyboardFrameChanged(_ notification: Notification) {
-        guard let window, let end = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        // Every keyboard this view hears about, its own or another field's: while one is moving,
+        // a keyboard request of this view's waits (see `setKeyboard`). A finished transition is
+        // ended after the overlap below is taken up, so a waiting request that reloads the input
+        // views reports its own frame over a settled one.
+        var transitionFinished = false
+        defer { if transitionFinished { keyboardTransitionEnded() } }
+        switch notification.name {
+        case UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification:
+            let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.35
+            keyboardTransitionBegan(duration: duration)
+        case UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidHideNotification:
+            transitionFinished = true
+        default:
+            break
+        }
+        guard let window, let end = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return
+        }
         let hidden = notification.name == UIResponder.keyboardWillHideNotification
+            || notification.name == UIResponder.keyboardDidHideNotification
         let keyboard = convert(end, from: window.screen.coordinateSpace)
         guard !hidden, keyboard.height > 0 else {
             measuredTops = []
@@ -506,4 +580,5 @@ final class InputCaptureView: UIView, UIPointerInteractionDelegate {
         }
         session?.setKeyboardOverlap(max(0, bounds.maxY - top))
     }
+
 }

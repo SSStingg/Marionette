@@ -114,6 +114,7 @@ import Testing
         let session = fixture.backend.sessions[0]
         model.externalScreenChanged(monitor)
         model.setExternalDisplayMode(.dual)
+        model.setInputMode(.touch)  // trackpad is this fork's default; the tap below points absolutely
         let displays = model.layout.displays
         #expect(model.externalDisplay?.id == displays[1].id)
         var time = 1.0

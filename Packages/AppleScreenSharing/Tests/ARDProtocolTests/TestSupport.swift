@@ -67,8 +67,8 @@ enum ServerBytes {
     static let accessibility = Data(hex: "15 01000000 02000000 03000000 0200 6178")
     /// `0x23` with eight bytes after the fixed part.
     static let userRequest = Data(hex: "23 00 0016 0001 00000007 00000001 00000002 0102030405060708")
-    /// `0x23` whose length is under the fixed part, which is read anyway.
-    static let shortUserRequest = Data(hex: "23 00 0004 0001 00000009 00000000 00000000")
+    /// `0x23` with nothing after the fixed part: its length is the fixed part alone.
+    static let shortUserRequest = Data(hex: "23 00 000e 0001 00000009 00000000 00000000")
     static let systemInfoText = "<plist><dict><key>model</key><string>Mac</string></dict></plist>"
     static let systemInfoPayload = Deflate.compress(Data(systemInfoText.utf8))
     /// `0x51` with a compressed payload.

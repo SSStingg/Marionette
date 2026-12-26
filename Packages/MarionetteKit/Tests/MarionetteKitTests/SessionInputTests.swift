@@ -319,6 +319,7 @@ import Testing
         let fixture = try Self.fixture(touchContacts: 5)
         let model = try await fixture.connectedModel()
         let session = fixture.backend.sessions[0]
+        model.setInputMode(.touch)  // trackpad is this fork's default
         Self.touch(model, 1, .began, 100, 100)
         model.setInputMode(.trackpad)
         let last: [TouchEvent.Contact.Phase]? = session.receivedInput.compactMap(\.touch).last?.contacts.map(\.phase)

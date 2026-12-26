@@ -253,8 +253,10 @@ public struct ServerMessageParser: Sendable {
         case ServerMessageType.userRequest:
             try reader.skip(1)
             let length = Int(try reader.u16())
-            // The fixed part is read whatever the length says; the length counts what follows it.
-            var body = try reader.sub(max(length, 14))
+            // The length counts the fixed part too; one shorter than it would eat into the next
+            // message and lose the stream's place.
+            guard length >= 14 else { throw .malformed("user request of \(length) bytes") }
+            var body = try reader.sub(length)
             return .notice(.userRequest(
                 version: try body.u16(), request: try body.u32(), first: try body.u32(), second: try body.u32(), extra: body.rest()
             ))

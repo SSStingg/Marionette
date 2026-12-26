@@ -168,7 +168,11 @@ public final class SessionModel: Identifiable {
     /// Draws the shown display. Views host its layer; nothing else talks to it.
     @ObservationIgnored public let renderer = DisplayRenderer()
     /// Pastes bringing this device's clipboard over, and the input that arrived meanwhile.
+    /// The count and the held input belong to one connection: ``tearDownSession()`` bumps
+    /// the generation and clears both, so a paste that finishes after its session ended
+    /// neither decrements a later session's count nor flushes its held input into it.
     @ObservationIgnored private var pastesInFlight = 0
+    @ObservationIgnored private var pasteGeneration = 0
     @ObservationIgnored private var heldDuringPaste: [HeldInput] = []
     /// The session runs on a rung that does not speak the computer's own protocol
     /// (``ConnectionLadder/Outcome/usesOwnProtocol``).
@@ -437,6 +441,7 @@ public final class SessionModel: Identifiable {
     private func beginConnecting(reconnectAttempt: Int?) {
         attempt += 1
         let token = attempt
+        prompts.connectionAttemptStarted()
         wantsEditor = false
         connectionProgress = -1
         phase = reconnectAttempt.map { .reconnecting(attempt: max(1, $0)) } ?? .connecting(nil)
@@ -805,6 +810,9 @@ public final class SessionModel: Identifiable {
     }
 
     private func tearDownSession() {
+        pasteGeneration += 1
+        pastesInFlight = 0
+        heldDuringPaste.removeAll()
         for task in sessionTasks { task.cancel() }
         sessionTasks.removeAll()
         sizerTask?.cancel()
@@ -899,7 +907,7 @@ public final class SessionModel: Identifiable {
 
     /// Starts over after a failure or an ended session.
     public func reconnect() {
-        guard session == nil, connectTask == nil else { return }
+        guard phase != .closed, session == nil, connectTask == nil else { return }
         heldReconnect = nil
         beginConnecting(reconnectAttempt: nil)
     }
@@ -934,9 +942,31 @@ public final class SessionModel: Identifiable {
         return true
     }
 
+    /// Ends the session from any phase. Recovery actions are only offered after a
+    /// failure, but closing must not depend on that: called while connecting or
+    /// connected, it stops the attempt and takes the session down with it, rather than
+    /// leaving either running behind a closed screen.
     private func close() {
         guard phase != .closed else { return }
-        phase = .closed
+        prompts.cancelPending()
+        connectTask?.cancel()
+        connectTask = nil
+        attempt += 1
+        heldReconnect = nil
+        if let session {
+            releaseAllInput(notifyingRemote: true)
+            captureThumbnail()
+            tearDownSession()
+            let ssh = takeTunnel()
+            phase = .closed
+            Task {
+                await session.disconnect()
+                await ssh?.close()
+            }
+        } else {
+            if let ssh = takeTunnel() { Task { await ssh.close() } }
+            phase = .closed
+        }
         bannerTask?.cancel()
         files.sessionEnded()
         savePreferences()
@@ -2292,6 +2322,7 @@ public final class SessionModel: Identifiable {
         let keys = pasteKeys()
         pastesInFlight += 1
         let token = attempt
+        let generation = pasteGeneration
         Task { [weak self] in
             guard let self else { return }
             let sent: Bool
@@ -2301,12 +2332,15 @@ public final class SessionModel: Identifiable {
             } catch {
                 sent = false
             }
+            // The session this paste belonged to ended meanwhile, and its count and held
+            // input were cleared with it; nothing here is the current session's to finish.
+            guard self.pasteGeneration == generation else { return }
             self.pastesInFlight -= 1
             if sent, self.attempt == token, self.acceptsInput {
                 for event in keys.events { self.transmit(event, isSecret: false) }
                 if keys.usesOneShots { self.consumeOneShotModifiers() }
             }
-            self.releaseHeldInput()
+            self.releaseHeldInput(generation: generation)
         }
     }
 
@@ -2382,9 +2416,10 @@ public final class SessionModel: Identifiable {
         input.send(event)
     }
 
-    /// Sends what was held while pastes were on their way, once none is.
-    private func releaseHeldInput() {
-        guard pastesInFlight == 0, !heldDuringPaste.isEmpty else { return }
+    /// Sends what was held while pastes were on their way, once none is. Held input is
+    /// only ever released into the session it was held in.
+    private func releaseHeldInput(generation: Int) {
+        guard generation == pasteGeneration, pastesInFlight == 0, !heldDuringPaste.isEmpty else { return }
         let held = heldDuringPaste
         heldDuringPaste.removeAll()
         guard acceptsInput else { return }

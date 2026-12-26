@@ -625,13 +625,34 @@ final class DownloadWriter {
         }
     }
 
-    /// Moves the finished top item to the destination.
+    /// Moves the finished top item to the destination, replacing whatever is already there: an
+    /// explicit destination is one the user chose, and finding it taken only after the whole
+    /// download would waste the transfer. The old item is set aside first and put back if the
+    /// move fails, so a failed commit never loses it.
     func commit() throws {
         // Folders get their dates last, since writing inside them changes their modification date.
         for (url, item) in folders.reversed() { Self.applyAttributes(item, to: url) }
         guard let top else { throw NativeFileTransferError.malformed("a transfer with nothing in it") }
-        try FileManager.default.moveItem(at: top, to: destination)
-        try? FileManager.default.removeItem(at: staging)
+        let manager = FileManager.default
+        var replaced: URL?
+        // A broken link at the destination still counts as taken, though fileExists says no.
+        if manager.fileExists(atPath: destination.path)
+            || (try? manager.destinationOfSymbolicLink(atPath: destination.path)) != nil {
+            let aside = destination.deletingLastPathComponent()
+                .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).replaced")
+            try manager.moveItem(at: destination, to: aside)
+            replaced = aside
+        }
+        do {
+            try manager.moveItem(at: top, to: destination)
+        } catch {
+            if let replaced, !manager.fileExists(atPath: destination.path) {
+                try? manager.moveItem(at: replaced, to: destination)
+            }
+            throw error
+        }
+        if let replaced { try? manager.removeItem(at: replaced) }
+        try? manager.removeItem(at: staging)
     }
 
     func discard() {

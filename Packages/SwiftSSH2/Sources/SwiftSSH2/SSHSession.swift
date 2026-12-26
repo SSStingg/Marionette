@@ -118,6 +118,21 @@ struct LibraryPointer: @unchecked Sendable {
     let raw: OpaquePointer
 }
 
+/// One SFTP handle, shared between its ``SFTPClient`` and the session's registry of handles to
+/// shut down before the session is freed: `libssh2_session_free` does not reclaim SFTP handles,
+/// so a session disconnected while a client is still alive would leak them. Whoever shuts the
+/// handle down marks it here, on the session's queue, so no one touches it afterwards.
+final class SFTPHandle: @unchecked Sendable {
+    // @unchecked: `isClosing` and `isShutDown` are read and written only on the session's queue.
+    let pointer: LibraryPointer
+    /// Shutdown has begun; no new call may start on the handle.
+    var isClosing = false
+    /// `libssh2_sftp_shutdown` has finished and freed the handle.
+    var isShutDown = false
+
+    init(pointer: LibraryPointer) { self.pointer = pointer }
+}
+
 /// What one attempt at a libssh2 call came to.
 enum Step<Value: Sendable>: Sendable {
     case done(Value)
@@ -153,6 +168,9 @@ public final class SSHSession: @unchecked Sendable {
     private var tasks: [Task<Void, Never>] = []
     private var keyboardResponder: (@Sendable (SSHKeyboardInteractiveChallenge) async -> [String])?
     private var isClosed = false
+    /// SFTP handles not yet shut down, so ``disconnect()`` can shut them down before freeing
+    /// the session. Only touched on `queue`.
+    private var sftpHandles: [SFTPHandle] = []
 
     /// Bytes queued for the transport above which channel writes wait, so a fast producer cannot
     /// buffer without bound in front of a slow link.
@@ -650,9 +668,21 @@ public final class SSHSession: @unchecked Sendable {
                     done.wait()
                     for index in 0..<Int(count) {
                         let answer = index < answers.values.count ? answers.values[index] : ""
-                        // libssh2 frees these with free().
-                        responses[index].text = strdup(answer)
-                        responses[index].length = UInt32(answer.utf8.count)
+                        // Copy the answer's bytes exactly: strdup would stop at an embedded
+                        // NUL while the length still counted past it, and libssh2 would read
+                        // beyond the allocation. libssh2 frees these with free().
+                        let bytes = Array(answer.utf8)
+                        guard let buffer = malloc(max(1, bytes.count + 1))?.assumingMemoryBound(to: CChar.self) else {
+                            responses[index].text = nil
+                            responses[index].length = 0
+                            continue
+                        }
+                        bytes.withUnsafeBytes { source in
+                            if let base = source.baseAddress { memcpy(buffer, base, bytes.count) }
+                        }
+                        buffer[bytes.count] = 0
+                        responses[index].text = buffer
+                        responses[index].length = UInt32(bytes.count)
                     }
                 }
             }
@@ -728,6 +758,7 @@ public final class SSHSession: @unchecked Sendable {
         let channel = SSHChannel(session: self, channel: pointer)
         do {
             try await perform(abandonable: false) { session -> Step<Void> in
+                guard session.session != nil else { return .failed(.disconnected) }
                 let status = marionette_ssh2_channel_exec(pointer.raw, command)
                 if status == LIBSSH2_ERROR_EAGAIN { return .again }
                 return status == 0 ? .done(()) : .failed(.channelRefused(session.lastErrorMessage()))
@@ -780,13 +811,38 @@ public final class SSHSession: @unchecked Sendable {
     }
 
     public func openSFTP() async throws -> SFTPClient {
-        let pointer = try await perform(abandonable: false) { session -> Step<LibraryPointer> in
-            guard let pointer = session.session else { return .failed(.disconnected) }
-            if let sftp = libssh2_sftp_init(pointer) { return .done(LibraryPointer(raw: sftp)) }
+        let handle = try await perform(abandonable: false) { session -> Step<SFTPHandle> in
+            // A handle opened after disconnect began would miss the registry shutdown below
+            // and leak, so refuse once closing starts.
+            guard let pointer = session.session, !session.isClosed else { return .failed(.disconnected) }
+            if let sftp = libssh2_sftp_init(pointer) {
+                let handle = SFTPHandle(pointer: LibraryPointer(raw: sftp))
+                session.sftpHandles.append(handle)
+                return .done(handle)
+            }
             let code = session.lastError()
             return code == LIBSSH2_ERROR_EAGAIN ? .again : .failed(.library(code: code, message: session.lastErrorMessage()))
         }
-        return SFTPClient(session: self, sftp: pointer)
+        return SFTPClient(session: self, handle: handle)
+    }
+
+    /// One shutdown attempt for `handle`, on the queue. Returns whether it is finished: either
+    /// shut down and freed, or the session is already gone and nothing may touch it. The
+    /// `session != nil` guard is what keeps this from using a handle whose session was freed.
+    private func attemptSFTPShutdown(_ handle: SFTPHandle) -> Bool {
+        guard !handle.isShutDown, session != nil else { return true }
+        handle.isClosing = true
+        guard libssh2_sftp_shutdown(handle.pointer.raw) != LIBSSH2_ERROR_EAGAIN else { return false }
+        handle.isShutDown = true
+        sftpHandles.removeAll { $0 === handle }
+        return true
+    }
+
+    /// Shuts one SFTP handle down, retrying while libssh2 needs the peer to answer.
+    func shutdownSFTPHandle(_ handle: SFTPHandle) async {
+        _ = try? await perform(abandonable: false) { session -> Step<Void> in
+            session.attemptSFTPShutdown(handle) ? .done(()) : .again
+        }
     }
 
     // MARK: Disconnecting
@@ -799,6 +855,14 @@ public final class SSHSession: @unchecked Sendable {
             return true
         }) ?? false
         guard wasOpen else { return }
+        // SFTP handles are not reclaimed by freeing the session, and clients may outlive this
+        // disconnect, so shut every registered handle down first, retrying on EAGAIN.
+        _ = try? await perform(abandonable: false) { session -> Step<Void> in
+            guard session.session != nil else { return .done(()) }
+            var finished = true
+            for handle in session.sftpHandles where !session.attemptSFTPShutdown(handle) { finished = false }
+            return finished ? .done(()) : .again
+        }
         _ = try? await perform(abandonable: false) { session -> Step<Void> in
             guard let pointer = session.session, session.transportEnded == nil else { return .done(()) }
             return marionette_ssh2_session_disconnect(pointer, "bye") == LIBSSH2_ERROR_EAGAIN ? .again : .done(())

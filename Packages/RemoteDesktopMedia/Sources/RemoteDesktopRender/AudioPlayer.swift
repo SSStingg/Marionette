@@ -47,6 +47,11 @@ public final class AudioPlayer: Sendable {
     }
 
     private let shared = Mutex(Shared())
+    /// Serialises `start`/`stop` against each other, so a task can never be installed by a
+    /// `start` that a concurrent `stop` has already passed (leaving it consuming its stream
+    /// forever, its chunks ignored by epoch), and a `stop`'s teardown cannot land after a
+    /// later `start`'s first chunks. Nothing on `queue` or in the consuming task takes it.
+    private let control = Mutex<Void>(())
     private let queue = DispatchQueue(label: "llc.turing.Marionette.audio", qos: .userInitiated)
     private let pipeline: Pipeline
 
@@ -68,23 +73,26 @@ public final class AudioPlayer: Sendable {
 
     /// Plays a stream of chunks, replacing any earlier stream. The engine starts on the first chunk.
     public func start(_ chunks: AsyncStream<AudioChunk>) {
-        stop()
-        let epoch = shared.withLock { $0.epoch }
-        let task = Task.detached(priority: .userInitiated) { [weak self] in
-            for await chunk in chunks {
-                guard !Task.isCancelled, let self else { return }
-                self.enqueue(chunk, epoch: epoch)
+        control.withLock { _ in
+            stopLocked()
+            let epoch = shared.withLock { $0.epoch }
+            let task = Task.detached(priority: .userInitiated) { [weak self] in
+                for await chunk in chunks {
+                    guard !Task.isCancelled, let self else { return }
+                    self.enqueue(chunk, epoch: epoch)
+                }
             }
+            shared.withLock { $0.task = task }
         }
-        let replaced = shared.withLock { shared in
-            defer { shared.task = task }
-            return shared.task
-        }
-        replaced?.cancel()
     }
 
     /// Stops playback and tears the engine down. Returns once it is down.
     public func stop() {
+        control.withLock { _ in stopLocked() }
+    }
+
+    /// `stop` with ``control`` already held.
+    private func stopLocked() {
         let task = shared.withLock { shared in
             shared.epoch += 1
             defer { shared.task = nil }

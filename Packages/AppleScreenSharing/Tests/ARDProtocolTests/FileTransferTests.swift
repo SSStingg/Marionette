@@ -358,6 +358,22 @@ struct FileTransferTests {
         #expect(try FileTransferMessage.parse(&reader).body == .received(name: "x:y.txt", status: 0))
     }
 
+    @Test func overLongNamesAndTargetsAreShortenedNotTrapped() throws {
+        // The item is a public value: encoding one longer than the wire allows shortens the name
+        // and target to what a receiver accepts, cut between characters.
+        let name = String(repeating: "é", count: 600)
+        let target = String(repeating: "a", count: 2000)
+        let item = FileTransferItem(kind: .symbolicLink, name: name, depth: 0, mode: 0o120755, dataSize: 2000, symbolicLinkTarget: target)
+        var reader = WireReader(FileTransferMessage(transferID: 1, body: .item(item)).encoded())
+        guard case .item(let parsed) = try FileTransferMessage.parse(&reader).body else {
+            Issue.record("expected an item")
+            return
+        }
+        #expect(parsed.name == String(repeating: "é", count: 512))
+        #expect(parsed.symbolicLinkTarget == String(repeating: "a", count: 1023))
+        #expect(parsed.dataSize == 1023)
+    }
+
     @Test func stopIsTheBareCommand() {
         #expect(FileTransferMessage(transferID: 7, body: .stop).encoded() == Data(hex: "22 00 00000008 0001 0005 00000007"))
     }

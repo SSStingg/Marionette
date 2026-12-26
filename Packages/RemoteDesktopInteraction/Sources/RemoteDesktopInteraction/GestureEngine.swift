@@ -212,7 +212,8 @@ struct GestureEngine: Sendable, Hashable {
         recogniseLongPress(at: time, &context, &out)
         autoPan(at: time, &context, &out)
         coast(at: time, &context, &out)
-        if let pending = pendingSecondaryClick, time >= pending.tapTime + configuration.doubleTapInterval {
+        if let pending = pendingSecondaryClick, !pendingClickWaitsForDoubleTap,
+           time >= pending.tapTime + configuration.doubleTapInterval {
             firePendingSecondaryClick(&context, &out)
         }
         return out
@@ -220,6 +221,17 @@ struct GestureEngine: Sendable, Hashable {
 
     private var longPressDuration: Double {
         style == .touch ? configuration.longPressDuration : configuration.trackpadLongPressDuration
+    }
+
+    /// A second two-finger gesture that started within the double-tap interval is still down: the
+    /// first tap's click must wait for it to resolve (smart zoom if it is a tap, the click itself
+    /// if it latches or lifts as something else), even if the interval runs out meanwhile.
+    private var pendingClickWaitsForDoubleTap: Bool {
+        switch state {
+        case .twoFinger(let gesture): gesture.followsTwoFingerTap
+        case .twoFingerTap(let tap): tap.followsTwoFingerTap
+        default: false
+        }
     }
 
     var nextDeadline: Double? {
@@ -233,7 +245,7 @@ struct GestureEngine: Sendable, Hashable {
         if let momentum {
             deadline = min(deadline ?? .infinity, momentum.lastTick + Self.tickInterval)
         }
-        if let pending = pendingSecondaryClick {
+        if let pending = pendingSecondaryClick, !pendingClickWaitsForDoubleTap {
             deadline = min(deadline ?? .infinity, pending.tapTime + configuration.doubleTapInterval)
         }
         return deadline

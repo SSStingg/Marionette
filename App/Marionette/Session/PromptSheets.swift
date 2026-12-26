@@ -283,7 +283,13 @@ private struct AnswersForm: View {
         Form {
             Section {
                 ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
-                    let binding = Binding(get: { answers.indices.contains(index) ? answers[index] : "" }, set: { if answers.indices.contains(index) { answers[index] = $0 } })
+                    // A new prompt can replace this one in the same sheet, with more or fewer
+                    // questions and no second onAppear: resize before writing, or the new fields
+                    // would swallow what is typed into them.
+                    let binding = Binding(get: { answers.indices.contains(index) ? answers[index] : "" }, set: {
+                        answers = resized(answers)
+                        if answers.indices.contains(index) { answers[index] = $0 }
+                    })
                     if question.echoesInput {
                         TextField(question.text, text: binding)
                             .textInputAutocapitalization(.never)
@@ -313,10 +319,16 @@ private struct AnswersForm: View {
         .navigationTitle("Sign In")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Continue") { onSubmit(answers) }
-                    .disabled(answers.contains(where: \.isEmpty))
+                Button("Continue") { onSubmit(resized(answers)) }
+                    .disabled(resized(answers).contains(where: \.isEmpty))
             }
         }
         .onAppear { answers = Array(repeating: "", count: questions.count) }
+        .onChange(of: questions.count) { _, _ in answers = resized(answers) }
+    }
+
+    /// One answer per question, keeping what was typed where the questions still line up.
+    private func resized(_ answers: [String]) -> [String] {
+        Array((answers + Array(repeating: "", count: questions.count)).prefix(questions.count))
     }
 }

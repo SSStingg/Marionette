@@ -204,6 +204,8 @@ public struct FileTransferMessage: Sendable, Equatable {
     /// A compressed piece may come out a little larger than its input: the Mac gives deflate the
     /// piece's size plus 10,006 bytes of room.
     static let maximumLength = chunkSize + 16384
+    /// The longest counted string (a path, a received name) either side accepts.
+    static let maximumCStringLength = 4096
     static let version: UInt16 = 1
     /// The one compression a sender uses (`SSFileCopyReceiver` refuses any other: "unknown
     /// compression type").
@@ -251,13 +253,18 @@ public struct FileTransferMessage: Sendable, Equatable {
             fields.u64(summary.folderCount)
             fields.u32(0)
         case .item(let item):
+            // The item is a public value and may hold more than the wire allows: shorten the name
+            // and target to what a receiver accepts rather than trap on the length fields.
+            let name = Self.truncated(Self.swapSeparators(item.name), toByteLimit: FileTransferItem.maximumNameLength)
+            let target = Self.truncated(item.symbolicLinkTarget ?? "", toByteLimit: FileTransferItem.maximumLinkTargetLength)
             fields.u8(item.kind.rawValue)
             fields.u8(0)
             var info = item.finderInfo.prefix(FileTransferItem.finderInfoLength)
             info.append(Data(count: FileTransferItem.finderInfoLength - info.count))
             fields.bytes(info)
             fields.u64(item.resourceForkSize)
-            fields.u64(item.dataSize)
+            // A link's dataSize is its target's length, and the receiver reads that many bytes.
+            fields.u64(item.kind == .symbolicLink ? UInt64(target.count) : item.dataSize)
             for date in [item.created, item.contentModified, item.attributesModified, item.accessed, item.backedUp] {
                 date.write(to: &fields)
             }
@@ -265,8 +272,6 @@ public struct FileTransferMessage: Sendable, Equatable {
             fields.u16(item.depth)
             fields.u16(item.mode)
             fields.u32(FileTransferItem.constant)
-            let name = Data(Self.swapSeparators(item.name).utf8)
-            let target = Data((item.symbolicLinkTarget ?? "").utf8)
             fields.u16(UInt16(name.count))
             // A link's target is `dataSize` bytes after the name's NUL; macOS 27 puts one less than
             // that here, and reads only `dataSize`.
@@ -420,15 +425,28 @@ public struct FileTransferMessage: Sendable, Equatable {
 
     /// A counted string followed by a NUL the count leaves out.
     static func writeCString(_ text: String, to writer: inout WireWriter) {
-        let bytes = Data(text.utf8)
+        let bytes = truncated(text, toByteLimit: maximumCStringLength)
         writer.u16(UInt16(bytes.count))
         writer.bytes(bytes)
         writer.u8(0)
     }
 
+    /// The first bytes of `text` that fit `limit`, cut between characters rather than inside one,
+    /// so an over-long value is shortened instead of trapping or arriving as invalid UTF-8.
+    static func truncated(_ text: String, toByteLimit limit: Int) -> Data {
+        guard text.utf8.count > limit else { return Data(text.utf8) }
+        var bytes = Data()
+        for scalar in text.unicodeScalars {
+            let piece = Data(String(scalar).utf8)
+            guard bytes.count + piece.count <= limit else { break }
+            bytes.append(piece)
+        }
+        return bytes
+    }
+
     static func readCString(_ reader: inout WireReader) throws(WireError) -> String {
         let count = Int(try reader.u16())
-        guard count <= 4096 else { throw .malformed("file transfer path of \(count) bytes") }
+        guard count <= maximumCStringLength else { throw .malformed("file transfer path of \(count) bytes") }
         let text = String(decoding: try reader.take(count), as: UTF8.self)
         if reader.remaining > 0 { try reader.skip(1) }
         return text

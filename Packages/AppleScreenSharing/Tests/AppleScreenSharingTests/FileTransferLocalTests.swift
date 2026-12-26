@@ -96,6 +96,22 @@ struct FileTransferLocalTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
 
+    @Test func aDownloadReplacesWhatIsAtItsDestination() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("marionette-dl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("file.bin")
+        try Data("old".utf8).write(to: destination)
+        let writer = try DownloadWriter(destination: destination)
+        try writer.apply(.file(path: [], item: FileTransferItem(kind: .file, name: "file.bin", depth: 0, mode: 0o100644, dataSize: 3)))
+        try writer.apply(.data(Data("new".utf8), fork: .data))
+        try writer.apply(.fileComplete)
+        try writer.commit()
+        #expect(try String(contentsOf: destination, encoding: .utf8) == "new")
+        // Nothing of the staging or the replaced file is left behind.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["file.bin"])
+    }
+
     @Test func linksInsideTheDownloadAreMade() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("marionette-dl-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

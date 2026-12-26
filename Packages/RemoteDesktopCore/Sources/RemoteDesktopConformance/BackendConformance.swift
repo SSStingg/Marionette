@@ -246,41 +246,79 @@ public struct BackendConformance: Sendable {
     func withTimeout<T: Sendable>(_ what: String, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         let timeout = timeout
         let race = Race<T>()
-        return try await withCheckedThrowingContinuation { continuation in
-            race.arm(continuation)
-            let work = Task {
-                do {
-                    race.finish(.success(try await operation()))
-                } catch {
-                    race.finish(.failure(error))
-                }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                race.arm(continuation)
+                race.attach(Task {
+                    do {
+                        race.finish(.success(try await operation()))
+                    } catch {
+                        race.finish(.failure(error))
+                    }
+                })
+                race.attach(Task {
+                    try? await Task.sleep(for: timeout)
+                    race.finish(.failure(Failure(check: "timeout", message: "timed out after \(timeout) waiting for \(what)")))
+                })
             }
-            Task {
-                try? await Task.sleep(for: timeout)
-                if race.finish(.failure(Failure(check: "timeout", message: "timed out after \(timeout) waiting for \(what)"))) {
-                    work.cancel()
-                }
-            }
+        } onCancel: {
+            race.cancel()
         }
     }
 }
 
-/// Resumes a continuation with whichever result arrives first.
+/// Resumes a continuation with whichever result arrives first: the operation, the timeout, or
+/// cancellation of the waiting task. Cancellation can arrive before ``arm(_:)`` (the task was
+/// already cancelled) or before a task is attached; both are remembered, so the continuation is
+/// still resumed exactly once and late tasks are cancelled on arrival. Deciding the race cancels
+/// the attached tasks, so a finished operation does not leave the timer sleeping, and a timeout
+/// or cancellation does not leave the operation running.
 private final class Race<T: Sendable>: Sendable {
-    private let continuation = Mutex<CheckedContinuation<T, any Error>?>(nil)
-
-    func arm(_ continuation: CheckedContinuation<T, any Error>) {
-        self.continuation.withLock { $0 = continuation }
+    private struct State {
+        var continuation: CheckedContinuation<T, any Error>?
+        var tasks: [Task<Void, Never>] = []
+        var isDecided = false
     }
 
-    /// Returns true if this call decided the race.
-    @discardableResult
-    func finish(_ result: Result<T, any Error>) -> Bool {
-        let winner = continuation.withLock { slot -> CheckedContinuation<T, any Error>? in
-            defer { slot = nil }
-            return slot
+    private let state = Mutex(State())
+
+    func arm(_ continuation: CheckedContinuation<T, any Error>) {
+        let resumeImmediately = state.withLock { state in
+            if state.isDecided { return true }
+            state.continuation = continuation
+            return false
         }
+        if resumeImmediately { continuation.resume(throwing: CancellationError()) }
+    }
+
+    func attach(_ task: Task<Void, Never>) {
+        let cancelImmediately = state.withLock { state in
+            if state.isDecided { return true }
+            state.tasks.append(task)
+            return false
+        }
+        if cancelImmediately { task.cancel() }
+    }
+
+    func finish(_ result: Result<T, any Error>) {
+        decide(with: result)
+    }
+
+    func cancel() {
+        decide(with: .failure(CancellationError()))
+    }
+
+    private func decide(with result: Result<T, any Error>) {
+        let (winner, tasks) = state.withLock { state -> (CheckedContinuation<T, any Error>?, [Task<Void, Never>]) in
+            guard !state.isDecided else { return (nil, []) }
+            state.isDecided = true
+            defer {
+                state.continuation = nil
+                state.tasks = []
+            }
+            return (state.continuation, state.tasks)
+        }
+        for task in tasks { task.cancel() }
         winner?.resume(with: result)
-        return winner != nil
     }
 }

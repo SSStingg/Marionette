@@ -229,8 +229,16 @@ public final class VNCClient: @unchecked Sendable {
 
         var sockets: [Int32] = [0, 0]
         var wake: [Int32] = [0, 0]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0, pipe(&wake) == 0 else {
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else {
             throw VNCError.connectionFailed(String(localized: "could not create local sockets: \(String(cString: strerror(errno)))", bundle: #bundle))
+        }
+        guard pipe(&wake) == 0 else {
+            // Only now are sockets real descriptors; closing them before socketpair succeeded
+            // would close stdin.
+            let code = errno
+            Darwin.close(sockets[0])
+            Darwin.close(sockets[1])
+            throw VNCError.connectionFailed(String(localized: "could not create local sockets: \(String(cString: strerror(code)))", bundle: #bundle))
         }
         let (librarySocket, bridgeSocket) = (sockets[0], sockets[1])
         var one: Int32 = 1

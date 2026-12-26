@@ -161,6 +161,15 @@ import zlib
         #expect(!parser.isInsideUpdate)
     }
 
+    @Test func userRequestShorterThanItsFixedPartIsFatal() {
+        // A length under the fixed part cannot frame the message; reading the fixed part anyway
+        // would eat into whatever follows and lose the stream's place.
+        let stream = Data(hex: "23 00 0004 0001 00000009 00000000 00000000") + Data([0x02])
+        #expect(throws: WireError.malformed("user request of 4 bytes")) {
+            _ = try events(in: stream, chunkSizes: [stream.count])
+        }
+    }
+
     @Test func unknownMessageTypeIsFatal() {
         #expect(throws: WireError.malformed("server message type 0x7f")) {
             _ = try events(in: Data([0x7f, 0, 0, 0]), chunkSizes: [4])

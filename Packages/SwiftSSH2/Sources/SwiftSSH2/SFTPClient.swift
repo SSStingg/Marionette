@@ -30,25 +30,25 @@ public struct SFTPEntry: Sendable, Hashable {
 
 /// File access over an SSH session.
 public final class SFTPClient: @unchecked Sendable {
-    // @unchecked: `isShutDown` is only touched on the session's queue.
+    // @unchecked: the handle's closing state is only touched on the session's queue, and every
+    // call below checks it there before touching the handle.
     private let session: SSHSession
-    private let sftp: LibraryPointer
-    private var isShutDown = false
+    private let handle: SFTPHandle
+    private var sftp: LibraryPointer { handle.pointer }
 
     /// Bytes moved per request. Larger than libssh2's own packet size, so it pipelines.
     static let chunkSize = 1 << 17
 
-    init(session: SSHSession, sftp: LibraryPointer) {
+    init(session: SSHSession, handle: SFTPHandle) {
         self.session = session
-        self.sftp = sftp
+        self.handle = handle
     }
 
     deinit {
-        guard !isShutDown else { return }
-        let (session, sftp) = (session, sftp)
-        session.queue.async {
-            if session.pointer != nil { libssh2_sftp_shutdown(sftp.raw) }
-        }
+        // Retries on EAGAIN like close() does; if the session disconnects first, its registry
+        // shutdown marks the handle and this attempt does nothing.
+        let (session, handle) = (session, handle)
+        Task { await session.shutdownSFTPHandle(handle) }
     }
 
     private func failure(_ session: SSHSession) -> SSHError {
@@ -62,7 +62,7 @@ public final class SFTPClient: @unchecked Sendable {
     /// Runs a call that returns zero on success.
     private func status(_ call: @escaping @Sendable () -> Int32) async throws {
         try await session.perform(abandonable: false) { [self] session -> Step<Void> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+            guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
             let result = call()
             if result == LIBSSH2_ERROR_EAGAIN { return .again }
             return result == 0 ? .done(()) : .failed(failure(session))
@@ -71,16 +71,18 @@ public final class SFTPClient: @unchecked Sendable {
 
     private func open(_ call: @escaping @Sendable () -> OpaquePointer?) async throws -> LibraryPointer {
         try await session.perform(abandonable: false) { [self] session -> Step<LibraryPointer> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+            guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
             if let handle = call() { return .done(LibraryPointer(raw: handle)) }
             return session.lastError() == LIBSSH2_ERROR_EAGAIN ? .again : .failed(failure(session))
         }
     }
 
-    private func closeHandle(_ handle: LibraryPointer) async {
+    private func closeHandle(_ fileHandle: LibraryPointer) async {
+        let handle = handle
         _ = try? await session.perform(abandonable: false) { session -> Step<Void> in
-            guard session.pointer != nil else { return .done(()) }
-            return libssh2_sftp_close_handle(handle.raw) == LIBSSH2_ERROR_EAGAIN ? .again : .done(())
+            // Once shutdown begins the file handle is freed with the SFTP handle.
+            guard session.pointer != nil, !handle.isClosing else { return .done(()) }
+            return libssh2_sftp_close_handle(fileHandle.raw) == LIBSSH2_ERROR_EAGAIN ? .again : .done(())
         }
     }
 
@@ -94,7 +96,7 @@ public final class SFTPClient: @unchecked Sendable {
         do {
             while true {
                 let entry = try await session.perform(abandonable: false) { [self] session -> Step<SFTPEntry?> in
-                    guard session.pointer != nil else { return .failed(.disconnected) }
+                    guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
                     var name = [CChar](repeating: 0, count: 1024)
                     var attributes = LIBSSH2_SFTP_ATTRIBUTES()
                     let length = marionette_ssh2_sftp_readdir(handle.raw, &name, name.count - 1, &attributes)
@@ -118,7 +120,7 @@ public final class SFTPClient: @unchecked Sendable {
     public func attributes(of path: String) async throws -> SFTPAttributes {
         let sftp = sftp
         return try await session.perform(abandonable: false) { [self] session -> Step<SFTPAttributes> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+            guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
             var attributes = LIBSSH2_SFTP_ATTRIBUTES()
             let result = marionette_ssh2_sftp_stat(sftp.raw, path, &attributes)
             if result == LIBSSH2_ERROR_EAGAIN { return .again }
@@ -130,7 +132,7 @@ public final class SFTPClient: @unchecked Sendable {
     public func resolve(_ path: String) async throws -> String {
         let sftp = sftp
         return try await session.perform(abandonable: false) { [self] session -> Step<String> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+            guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
             var target = [CChar](repeating: 0, count: 4096)
             let length = marionette_ssh2_sftp_realpath(sftp.raw, path, &target, UInt32(target.count - 1))
             if length == LIBSSH2_ERROR_EAGAIN { return .again }
@@ -179,7 +181,7 @@ public final class SFTPClient: @unchecked Sendable {
             while true {
                 try Task.checkCancellation()
                 let chunk = try await session.perform(abandonable: false) { [self] session -> Step<Data?> in
-                    guard session.pointer != nil else { return .failed(.disconnected) }
+                    guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
                     var buffer = [CChar](repeating: 0, count: Self.chunkSize)
                     let count = libssh2_sftp_read(handle.raw, &buffer, buffer.count)
                     if count == Int(LIBSSH2_ERROR_EAGAIN) { return .again }
@@ -215,7 +217,7 @@ public final class SFTPClient: @unchecked Sendable {
                 guard let chunk = try input.read(upToCount: Self.chunkSize), !chunk.isEmpty else { break }
                 let offset = Offset()
                 try await session.perform(abandonable: false) { [self] session -> Step<Void> in
-                    guard session.pointer != nil else { return .failed(.disconnected) }
+                    guard session.pointer != nil, !self.handle.isClosing else { return .failed(.disconnected) }
                     while offset.value < chunk.count {
                         if session.isOutboundCongested { return .again }
                         let written = chunk.withUnsafeBytes { bytes in
@@ -238,15 +240,10 @@ public final class SFTPClient: @unchecked Sendable {
         await closeHandle(handle)
     }
 
-    /// Ends the SFTP subsystem. The SSH session stays open.
+    /// Ends the SFTP subsystem. The SSH session stays open. Calls after this fail with
+    /// ``SSHError/disconnected`` rather than touching the freed handle.
     public func close() async {
-        let sftp = sftp
-        _ = try? await session.perform(abandonable: false) { [self] session -> Step<Void> in
-            guard !isShutDown, session.pointer != nil else { return .done(()) }
-            if libssh2_sftp_shutdown(sftp.raw) == LIBSSH2_ERROR_EAGAIN { return .again }
-            isShutDown = true
-            return .done(())
-        }
+        await session.shutdownSFTPHandle(handle)
     }
 
     private final class Offset: @unchecked Sendable {

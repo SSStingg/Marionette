@@ -196,8 +196,11 @@ public enum X11Keysym {
             let base = event.charactersIgnoringModifiers?.first
                 ?? event.key.flatMap(usLayout).map { event.modifiers.hasShift ? $0.shifted : $0.plain }
             guard let base else { return nil }
-            let cased = event.modifiers.hasShift ? Character(base.uppercased()) : Character(base.lowercased())
-            return forCharacter(cased.unicodeScalars.count == 1 ? cased : base)
+            // Some characters case to more than one grapheme (ß uppercases to "SS"); those keep
+            // their base form rather than trapping in `Character(_:)`.
+            let cased = event.modifiers.hasShift ? base.uppercased() : base.lowercased()
+            let character = cased.count == 1 ? Character(cased) : base
+            return forCharacter(character.unicodeScalars.count == 1 ? character : base)
         }
         if let character = event.characters?.first, event.characters?.count == 1 {
             return forCharacter(character, style: style)

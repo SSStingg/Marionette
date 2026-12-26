@@ -169,9 +169,11 @@ public final class ClipboardBridge {
         stamped[0].representations[stamp] = Data([1])
         // Kept off Universal Clipboard: it came from another computer, not from this person's devices.
         let count = await pasteboard.write(stamped, localOnly: true)
+        // A newer connection may be writing by now; its state and stamp are not this
+        // write's to clear or replace.
+        guard generation == token else { return }
         isWriting = false
         ownStamp = stamp
-        guard generation == token else { return }
         acknowledgedChangeCount = count
         lastWritten = (converted, count)
         lastSent = nil
@@ -216,10 +218,18 @@ public final class ClipboardBridge {
 
     /// Puts items on the remote clipboard because the user pasted them. They are what the local
     /// clipboard holds now, so the dot goes out.
-    func sendPasted(_ items: [ClipboardItem]) async throws {
+    /// `acknowledging`: the change count `items` were read at, when the caller read them
+    /// from the pasteboard. Anything copied after that count is not what was sent, so it
+    /// must stay unacknowledged for the next look to flag or send.
+    func sendPasted(_ items: [ClipboardItem], acknowledging readCount: Int? = nil) async throws {
         guard let sync else { throw CancellationError() }
         let token = generation
-        let count = await pasteboard.changeCount
+        let count: Int
+        if let readCount {
+            count = readCount
+        } else {
+            count = await pasteboard.changeCount
+        }
         try await sync.sendToRemote(items)
         sendCount += 1
         guard generation == token else { return }
@@ -238,8 +248,11 @@ public final class ClipboardBridge {
     /// Sends whatever the local clipboard holds. Reading it this way may make iOS ask first.
     func sendCurrentContents() async {
         guard sync != nil else { return }
+        // Counted before the read, not after it: a copy made while reading is newer than
+        // what is sent and must not be acknowledged as sent.
+        let count = await pasteboard.changeCount
         let items = await pasteboard.read()
         guard !items.isEmpty else { return }
-        try? await sendPasted(items)
+        try? await sendPasted(items, acknowledging: count)
     }
 }

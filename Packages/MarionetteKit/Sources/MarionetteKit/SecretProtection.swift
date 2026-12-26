@@ -117,6 +117,9 @@ public final class SecretAccess: Sendable {
     private struct State {
         var isGranted = false
         var pending: Task<Bool, Never>?
+        /// Bumped by ``SecretAccess/invalidate()`` so an answer asked for before it cannot
+        /// restore the agreement it ended.
+        var generation = 0
     }
 
     private let check: Check
@@ -149,26 +152,33 @@ public final class SecretAccess: Sendable {
     /// Asks the owner, unless they already agreed. Callers at the same time share one question.
     /// `reason` is shown where the system shows one (Touch ID and the passcode screen).
     public func authenticate(reason: String) async -> Bool {
-        let task = state.withLock { state -> Task<Bool, Never>? in
-            if state.isGranted { return nil }
-            if let pending = state.pending { return pending }
+        let (task, generation) = state.withLock { state -> (Task<Bool, Never>?, Int) in
+            if state.isGranted { return (nil, state.generation) }
+            if let pending = state.pending { return (pending, state.generation) }
             let check = check
             let task = Task { await check(reason) }
             state.pending = task
-            return task
+            return (task, state.generation)
         }
         guard let task else { return true }
         let granted = await task.value
-        state.withLock { state in
+        return state.withLock { state in
             if state.pending == task { state.pending = nil }
+            // Invalidated while the owner was being asked: that answer belongs to the
+            // agreement that was ended, so it neither restores it nor counts here.
+            guard state.generation == generation else { return false }
             if granted { state.isGranted = true }
+            return granted
         }
-        return granted
     }
 
     /// Ends the agreement: protected secrets need the owner again.
     public func invalidate() {
-        state.withLock { $0 = State() }
+        state.withLock { state in
+            state.generation += 1
+            state.isGranted = false
+            state.pending = nil
+        }
         context?.invalidate()
     }
 }

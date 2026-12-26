@@ -65,9 +65,23 @@ public final class SocketTransport: SSHTransport, @unchecked Sendable {
         }
     }
 
+    /// A duplicate of the descriptor for one operation, or `nil` once closed. The queued
+    /// operation owns the duplicate, so `closeNow()` closing the original cannot leave it
+    /// reading or writing whatever connection reuses that descriptor number; the shutdown in
+    /// `closeNow()` still wakes it, as both refer to the same socket.
+    private func duplicatedDescriptor() -> Int32? {
+        lock.withLock {
+            guard !isClosed else { return nil }
+            let duplicate = dup(descriptor)
+            return duplicate >= 0 ? duplicate : nil
+        }
+    }
+
     public func read(upTo maxLength: Int) async throws -> Data? {
-        try await withCheckedThrowingContinuation { continuation in
-            readQueue.async { [descriptor] in
+        guard let descriptor = duplicatedDescriptor() else { return nil }
+        return try await withCheckedThrowingContinuation { continuation in
+            readQueue.async {
+                defer { Darwin.close(descriptor) }
                 var buffer = [UInt8](repeating: 0, count: maxLength)
                 let count = recv(descriptor, &buffer, maxLength, 0)
                 if count > 0 {
@@ -82,8 +96,10 @@ public final class SocketTransport: SSHTransport, @unchecked Sendable {
     }
 
     public func write(_ data: Data) async throws {
+        guard let descriptor = duplicatedDescriptor() else { throw TestFailure("send: closed") }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            writeQueue.async { [descriptor] in
+            writeQueue.async {
+                defer { Darwin.close(descriptor) }
                 var offset = 0
                 while offset < data.count {
                     let sent = data.withUnsafeBytes { send(descriptor, $0.baseAddress! + offset, data.count - offset, 0) }

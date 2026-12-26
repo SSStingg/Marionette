@@ -24,7 +24,7 @@ public struct DirectTouchInterpreter: GestureInterpreter, Hashable {
     private var target: PointerTarget?
 
     public init(maximumContacts: Int) {
-        self.maximumContacts = maximumContacts
+        self.maximumContacts = max(0, maximumContacts)
     }
 
     public mutating func handle(_ samples: [TouchSample], context: inout InteractionContext) -> [InteractionEffect] {
@@ -40,7 +40,7 @@ public struct DirectTouchInterpreter: GestureInterpreter, Hashable {
             switch sample.phase {
             case .began:
                 let taken = Set(fingers.values.map(\.contact))
-                guard fingers[sample.id] == nil, let free = (0..<maximumContacts).first(where: { !taken.contains($0) }) else { continue }
+                guard fingers[sample.id] == nil, let free = (0..<max(0, maximumContacts)).first(where: { !taken.contains($0) }) else { continue }
                 if fingers.isEmpty { target = current }
                 fingers[sample.id] = Finger(contact: free, position: position, phase: .touching)
             case .moved, .ended, .cancelled:

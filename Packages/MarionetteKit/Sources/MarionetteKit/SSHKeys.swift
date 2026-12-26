@@ -650,9 +650,13 @@ public final class SSHKeyStore: Sendable {
     /// user's other devices. Computers that name it fall back to passwords.
     public func delete(named name: String) throws(SSHKeyError) {
         try lock.withLock { _ throws(SSHKeyError) in
-            try storing { try secrets.removeSecret(for: Self.infoKey(name)) }
+            // The private key and its passphrase go first and the info last: the info is
+            // the entry the interface lists, so while it remains a failed deletion can be
+            // retried from there, and removing a secret already gone succeeds. Deleting
+            // the info first would strand a private key nothing lists or can remove.
             try storing { try secrets.removeSecret(for: Self.key(name)) }
-            try? secrets.removeSecret(for: Self.passphraseKey(name))
+            try storing { try secrets.removeSecret(for: Self.passphraseKey(name)) }
+            try storing { try secrets.removeSecret(for: Self.infoKey(name)) }
         }
     }
 

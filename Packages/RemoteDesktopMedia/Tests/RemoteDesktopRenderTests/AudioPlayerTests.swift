@@ -5,6 +5,7 @@ import Foundation
 import RemoteDesktopCore
 @testable import RemoteDesktopRender
 import RemoteDesktopSimulated
+import Synchronization
 import Testing
 
 /// A chunk of a constant-amplitude 1 kHz tone.
@@ -225,6 +226,27 @@ struct AudioPlayerTests {
         nextContinuation.yield(tone())
         #expect(await eventually(within: engineStartTimeout) { player.isEngineRunning })
         player.stop()
+    }
+
+    /// Concurrent starts and stops must not strand a consuming task: after a final stop, every
+    /// stream ever started has terminated.
+    @Test func concurrentStartAndStopLeaveNoTaskBehind() async {
+        let player = offlinePlayer()
+        let terminated = Mutex(0)
+        let streams = (0..<20).map { _ in
+            AsyncStream<AudioChunk> { continuation in
+                continuation.onTermination = { _ in terminated.withLock { $0 += 1 } }
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for stream in streams {
+                group.addTask { player.start(stream) }
+                group.addTask { player.stop() }
+            }
+        }
+        player.stop()
+        #expect(await eventually { terminated.withLock { $0 } == streams.count })
+        #expect(!player.isEngineRunning)
     }
 
     @Test func playsTheSimulatedSessionsTone() async throws {

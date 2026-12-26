@@ -320,7 +320,9 @@ struct NetworkBonjourBrowser: BonjourBrowsing {
             }
             self.operation = operation
             DNSServiceSetDispatchQueue(operation, queue)
-            queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout.components.seconds * 1000))) { self.finish(nil) }
+            // The whole duration, sub-second part included.
+            let microseconds = timeout.components.seconds * 1_000_000 + timeout.components.attoseconds / 1_000_000_000_000
+            queue.asyncAfter(deadline: .now() + .microseconds(Int(microseconds))) { self.finish(nil) }
         }
 
         func finish(_ address: BonjourAddress?) {

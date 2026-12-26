@@ -49,8 +49,7 @@ struct SSHKeysView: View {
                         }
                         .onDelete { offsets in
                             // By name: deleting one reloads the list, and an index would then point elsewhere.
-                            let names = offsets.map { keys[$0].name }
-                            for name in names { perform { try store.delete(named: name) } }
+                            delete(offsets.map { keys[$0].name })
                         }
                     } header: {
                         Text("Keys")
@@ -147,14 +146,20 @@ struct SSHKeysView: View {
         form = SSHKeyFormModel(kind: kind, store: store, ownerCheck: owner.check())
     }
 
-    private func perform(_ action: () throws -> Void) {
-        do {
-            try action()
-        } catch let error as SSHKeyError {
-            problem = error.message
-        } catch {
-            problem = String(localized: "The key couldn’t be changed.")
+    /// Deletes every named key, reloading once at the end. A failure does not stop the rest, and
+    /// the first failure is the one reported.
+    private func delete(_ names: [String]) {
+        var firstProblem: String?
+        for name in names {
+            do {
+                try store.delete(named: name)
+            } catch let error as SSHKeyError {
+                firstProblem = firstProblem ?? error.message
+            } catch {
+                firstProblem = firstProblem ?? String(localized: "The key couldn’t be changed.")
+            }
         }
+        problem = firstProblem
         reload()
     }
 

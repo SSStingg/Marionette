@@ -650,5 +650,13 @@ private final class Unhurried: SSHConnecting {
         }
         #expect(name("..") == "Download")
         #expect(name("../escape.txt") == ".._escape.txt")
+
+        // Moving into place lands under the next free name, contents intact.
+        let staging = folder.appending(path: "staging-download")
+        try Data("hello".utf8).write(to: staging)
+        let landed = try TransferQueue.moveIntoPlace(staging, fileNamed: "Report.pdf", in: folder)
+        #expect(landed.lastPathComponent == "Report 3.pdf")
+        #expect(try String(contentsOf: landed, encoding: .utf8) == "hello")
+        #expect(!FileManager.default.fileExists(atPath: staging.path))
     }
 }

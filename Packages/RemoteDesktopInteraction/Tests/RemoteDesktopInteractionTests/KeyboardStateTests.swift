@@ -308,6 +308,11 @@ private func up(_ key: KeyCode, _ characters: String? = nil, _ base: String? = n
         #expect(state.keyDown(.digit1, source: .onScreen) == [down(.digit1, "1", "1", .capsLock)])
         #expect(state.keyDown(.leftShift, source: .hardware) == [down(.leftShift, nil, nil, .capsLock)])
         #expect(state.hardwareModifiers == [.capsLock, .leftShift])
+        // Shift undoes Caps Lock for letters, and still shifts everything else.
+        #expect(state.keyDown(.b, source: .onScreen) == [down(.b, "b", "b", [.capsLock, .leftShift])])
+        #expect(state.keyUp(.b, source: .onScreen) == [up(.b, "b", "b", [.capsLock, .leftShift])])
+        #expect(state.keyDown(.digit2, source: .onScreen) == [down(.digit2, "@", "@", [.capsLock, .leftShift])])
+        #expect(state.keyUp(.digit2, source: .onScreen) == [up(.digit2, "@", "@", [.capsLock, .leftShift])])
         state.setCapsLock(false)
         #expect(state.keyUp(.a, source: .onScreen) == [up(.a, "A", "A", .leftShift)])
         #expect(state.hardwareModifiers == .leftShift)
@@ -333,7 +338,7 @@ private func up(_ key: KeyCode, _ characters: String? = nil, _ base: String? = n
         let everything: KeyModifiers = [.leftControl, .rightShift, .function, .leftOption, .capsLock]
         let released = state.releaseAll()
         #expect(released == [
-            up(.a, nil, "A", everything),
+            up(.a, nil, "a", everything),  // Shift undoes Caps Lock for the letter
             up(.b, "B", "B", everything),
             up(.pageUp, nil, nil, everything.subtracting(.function)),
             up(.a, nil, nil, everything),

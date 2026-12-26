@@ -99,6 +99,28 @@ private extension [InteractionEffect] {
         #expect(rig.interpreter.isIdle)
     }
 
+    /// The second tap starts just inside the double-tap interval, so the interval runs out while
+    /// its fingers are still down: the first tap's click must not fire then, or the smart zoom
+    /// becomes two secondary clicks.
+    @Test func aTwoFingerDoubleTapStartingLateIsStillSmartZoom() {
+        var rig = Rig(macTrackpad())
+        rig.down(0, 100, 150, at: 0)
+        rig.down(1, 140, 150, at: 0.01)
+        rig.up(0, 100, 150, at: 0.08)
+        rig.up(1, 140, 150, at: 0.09)
+        rig.down(0, 101, 151, at: 0.37)
+        rig.down(1, 141, 151, at: 0.38)
+        // Past the first tap's deadline (0.09 + the double-tap interval), fingers still down.
+        #expect(rig.advance(to: 0.42).isEmpty)
+        rig.up(0, 101, 151, at: 0.44)
+        let second = rig.up(1, 141, 151, at: 0.45)
+        rig.runTimers(until: 2)
+
+        #expect(second.gestures.map(\.kind) == [.smartMagnify])
+        #expect(rig.log.pointers.allSatisfy { $0.buttons.isEmpty })
+        #expect(rig.interpreter.isIdle)
+    }
+
     @Test func aClickAfterATwoFingerTapComesAfterItsSecondaryClick() {
         var rig = Rig(macTrackpad())
         rig.down(0, 100, 150, at: 0)

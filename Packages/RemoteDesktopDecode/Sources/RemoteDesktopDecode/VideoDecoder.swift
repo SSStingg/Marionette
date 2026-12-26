@@ -213,6 +213,10 @@ public final class VideoDecoder: Sendable {
 
     private func configure(codec newCodec: VideoCodec, parameterSets sets: [Data]) throws(VideoDecoderError) {
         invalidate()
+        // An `invalidate()` from another thread while the new session is being built bumps the
+        // generation; installing anyway would silently swallow it and resurrect a decoder the
+        // caller believes is dropped. The install below checks this has not moved.
+        let generation = lock.withLock { $0.generation }
         let description = try Self.makeFormat(codec: newCodec, parameterSets: sets)
         let dimensions = CMVideoFormatDescriptionGetDimensions(description)
         guard dimensions.width > 0, dimensions.height > 0, Int(dimensions.width) * Int(dimensions.height) <= maximumPixels else {
@@ -251,13 +255,21 @@ public final class VideoDecoder: Sendable {
             }
         }
         VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        lock.withLock { state in
+        let installed = lock.withLock { state in
+            guard state.generation == generation else { return false }
             state.session = created
             state.format = description
             state.parameterSets = sets
             state.codec = newCodec
             state.isHardwareAccelerated = hardware
             state.generation &+= 1
+            return true
+        }
+        guard installed else {
+            // Invalidated while building: honour it. Nothing was submitted to this session, so
+            // there is nothing to wait for; the next keyframe starts again.
+            VTDecompressionSessionInvalidate(created)
+            throw .needsKeyframe
         }
     }
 

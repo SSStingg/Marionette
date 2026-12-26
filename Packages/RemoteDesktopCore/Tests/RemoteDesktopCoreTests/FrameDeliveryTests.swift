@@ -122,6 +122,22 @@ private func makeFrame(size: PixelSize = PixelSize(width: 64, height: 32), damag
         let late = hub.subscribe()
         #expect(await late.next() == nil)
     }
+
+    /// The last frame is not dropped by finishing: a subscriber that had not collected it yet,
+    /// and one that arrives after the finish, both receive it before the end.
+    @Test func finishDeliversTheLastFrameFirst() async {
+        let hub = FrameHub()
+        let mailbox = hub.subscribe()
+        hub.publish(makeFrame(damage: PixelRect(x: 1, y: 1, width: 2, height: 2)))
+        hub.finish()
+        #expect(await mailbox.next()?.sequence == 1)
+        #expect(await mailbox.next() == nil)
+        let late = hub.subscribe()
+        let replay = await late.next()
+        #expect(replay?.sequence == 1)
+        #expect(replay?.damage.bounds == PixelRect(x: 0, y: 0, width: 64, height: 32))
+        #expect(await late.next() == nil)
+    }
 }
 
 @Suite struct BroadcasterTests {

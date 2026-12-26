@@ -106,4 +106,15 @@ private func touch(_ contacts: TouchEvent.Contact...) -> TouchEvent {
         #expect(rig.down(5, 10, 10, at: 0.3).touches.map(\.contacts.first?.phase) == [.cancelled])
         #expect(rig.interpreter.isIdle)
     }
+
+    /// A negative maximum is nonsense input, not a trap: no finger is ever taken.
+    @Test func aNegativeMaximumTakesNoFingers() {
+        var rig = Rig(DirectTouchInterpreter(maximumContacts: -1))
+        #expect(rig.down(1, 10, 10, at: 0).isEmpty)
+        #expect(rig.up(1, 10, 10, at: 0.1).isEmpty)
+        #expect(rig.interpreter.isIdle)
+        rig.interpreter.maximumContacts = -5
+        #expect(rig.down(2, 10, 10, at: 0.2).isEmpty)
+        #expect(rig.interpreter.isIdle)
+    }
 }

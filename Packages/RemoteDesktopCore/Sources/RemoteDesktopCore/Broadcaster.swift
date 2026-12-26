@@ -16,6 +16,11 @@ public final class Broadcaster<Element: Sendable>: Sendable {
     }
 
     private let state = Mutex(State())
+    /// Serialises delivery, so concurrent senders cannot reach a subscriber out of order, and a
+    /// replay cannot be overtaken by a live value. Held across the `yield`/`finish` calls, which
+    /// never block; a stream's `onTermination` only takes `state`, so it cannot deadlock against
+    /// this lock even if it runs during `finish`.
+    private let delivery = Mutex<Void>(())
     private let replaysLatest: Bool
     private let bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy
 
@@ -32,40 +37,46 @@ public final class Broadcaster<Element: Sendable>: Sendable {
 
     public func subscribe() -> AsyncStream<Element> {
         AsyncStream(bufferingPolicy: bufferingPolicy) { continuation in
-            let (token, replay, finished): (UInt64, Element?, Bool) = state.withLock { state in
-                let token = state.nextToken
-                state.nextToken += 1
-                if !state.isFinished {
-                    state.continuations[token] = continuation
+            delivery.withLock { _ in
+                let (token, replay, finished): (UInt64, Element?, Bool) = state.withLock { state in
+                    let token = state.nextToken
+                    state.nextToken += 1
+                    if !state.isFinished {
+                        state.continuations[token] = continuation
+                    }
+                    return (token, state.replay, state.isFinished)
                 }
-                return (token, state.replay, state.isFinished)
-            }
-            if let replay { continuation.yield(replay) }
-            if finished {
-                continuation.finish()
-                return
-            }
-            continuation.onTermination = { [weak self] _ in
-                self?.state.withLock { _ = $0.continuations.removeValue(forKey: token) }
+                if let replay { continuation.yield(replay) }
+                if finished {
+                    continuation.finish()
+                    return
+                }
+                continuation.onTermination = { [weak self] _ in
+                    self?.state.withLock { _ = $0.continuations.removeValue(forKey: token) }
+                }
             }
         }
     }
 
     public func send(_ element: Element) {
-        let targets: [AsyncStream<Element>.Continuation] = state.withLock { state in
-            guard !state.isFinished else { return [] }
-            if replaysLatest { state.replay = element }
-            return Array(state.continuations.values)
+        delivery.withLock { _ in
+            let targets: [AsyncStream<Element>.Continuation] = state.withLock { state in
+                guard !state.isFinished else { return [] }
+                if replaysLatest { state.replay = element }
+                return Array(state.continuations.values)
+            }
+            for target in targets { target.yield(element) }
         }
-        for target in targets { target.yield(element) }
     }
 
     public func finish() {
-        let targets: [AsyncStream<Element>.Continuation] = state.withLock { state in
-            state.isFinished = true
-            defer { state.continuations.removeAll() }
-            return Array(state.continuations.values)
+        delivery.withLock { _ in
+            let targets: [AsyncStream<Element>.Continuation] = state.withLock { state in
+                state.isFinished = true
+                defer { state.continuations.removeAll() }
+                return Array(state.continuations.values)
+            }
+            for target in targets { target.finish() }
         }
-        for target in targets { target.finish() }
     }
 }

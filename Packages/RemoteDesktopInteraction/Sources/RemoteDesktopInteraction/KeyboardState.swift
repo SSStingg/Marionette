@@ -96,8 +96,8 @@ public struct KeyboardState: Sendable, Hashable {
         var produced = characters
         var base = charactersIgnoringModifiers
         if source == .onScreen {
-            // Caps lock capitalises letters only.
-            let shifted = held.hasShift || (held.contains(.capsLock) && Self.isLetter(key))
+            // Caps lock capitalises letters only, and Shift undoes it for them.
+            let shifted = held.hasShift != (held.contains(.capsLock) && Self.isLetter(key))
             if let character = KeyTranslator.character(for: key, shift: shifted) {
                 if base == nil { base = String(character) }
                 if produced == nil, !(held.hasControl || held.hasOption || held.hasCommand) {

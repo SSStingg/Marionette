@@ -331,6 +331,7 @@ private func centre(_ rect: PixelRect) -> PixelPoint {
     @Test func touchesTheSystemTakesAwayCallTheRemoteDragOff() async throws {
         let (fixture, _) = try fixture()
         let model = try await fixture.connectedModel()
+        model.setInputMode(.touch)  // trackpad is this fork's default; this drag is by finger
         let session = fixture.backend.sessions[0]
         let display = try #require(session.layout.displays.first)
         let file = model.uiState.viewport.viewPoint(for: centre(try #require(session.desktopFileFrame(on: display.id))))
@@ -388,6 +389,7 @@ private func centre(_ rect: PixelRect) -> PixelPoint {
         let (fixture, downloads) = try fixture()
         defer { try? FileManager.default.removeItem(at: downloads) }
         let model = try await fixture.connectedModel()
+        model.setInputMode(.touch)  // trackpad is this fork's default; this drag is by finger
         let session = fixture.backend.sessions[0]
         let display = try #require(session.layout.displays.first)
         let file = model.uiState.viewport.viewPoint(for: centre(try #require(session.desktopFileFrame(on: display.id))))

@@ -54,4 +54,16 @@ import Testing
     @Test func pastF24IsNothing() {
         #expect(X11Keysym.forKey(KeyCode(rawValue: 0x74)) == nil)
     }
+
+    /// ß uppercases to "SS" and ﬀ to "FF": casing a shortcut's base must not trap on them.
+    @Test func shortcutWithCharacterThatCasesToSeveralGraphemes() {
+        let sharpS = KeyEvent(
+            key: nil, charactersIgnoringModifiers: "ß", modifiers: [.leftCommand, .leftShift], phase: .down
+        )
+        #expect(X11Keysym.forEvent(sharpS) == 0xdf)
+        let ligature = KeyEvent(
+            key: nil, charactersIgnoringModifiers: "ﬀ", modifiers: [.leftCommand, .leftShift], phase: .down
+        )
+        #expect(X11Keysym.forEvent(ligature) == 0x0100_fb00)
+    }
 }

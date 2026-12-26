@@ -148,15 +148,22 @@ public final class ComputerEditorModel: Identifiable {
         if isPasswordLocked {
             guard let saved = await unlock(.remoteDesktopPassword(for: original)) else { return false }
             isPasswordLocked = false
-            // Unlocking is not editing: the form has no more changes than before.
-            if password.isEmpty { password = saved }
-            originalPassword = saved
+            // Unlocking is not editing: the form has no more changes than before. A password
+            // the user already typed keeps its empty original, so that saving it under a new
+            // address is recognised as typed rather than carried over, even when it happens
+            // to match the saved one.
+            if password.isEmpty {
+                password = saved
+                originalPassword = saved
+            }
         }
         if isTunnelPasswordLocked {
             guard let saved = await unlock(.sshPassword(for: original, server: original.tunnelServer)) else { return false }
             isTunnelPasswordLocked = false
-            if tunnelPassword.isEmpty { tunnelPassword = saved }
-            originalTunnelPassword = saved
+            if tunnelPassword.isEmpty {
+                tunnelPassword = saved
+                originalTunnelPassword = saved
+            }
         }
         return true
     }
