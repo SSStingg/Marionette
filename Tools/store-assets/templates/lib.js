@@ -22,7 +22,7 @@
 
     let serial = 0;
 
-    /// The address of a capture: `capture("iphone", "session-landscape-chevron")`.
+    /// The address of a capture: `capture("iphone", "session-landscape-toolbar")`.
     function capture(device, name) {
         return `${CAPTURES}/${device}/${name}.png`;
     }

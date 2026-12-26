@@ -36,9 +36,9 @@
     if (options.right === "duo") {
         Store.hang(canvas, full, { device: "duo", landscape: true, shot: Store.capture("duo", "session-landscape-toolbar"), x: 3400, y: 1850, width: 820, rotate: 5, aux: true, strings: [0.16, 0.84], stringWidth: 16 });
     } else {
-        Store.hang(canvas, full, { device: "iphone", landscape: false, shot: Store.capture("iphone", "session-keyboard-chevron"), x: 3330, y: 1770, width: 480, rotate: 5, aux: true, strings: [0.16, 0.84], stringWidth: 16 });
+        Store.hang(canvas, full, { device: "iphone", landscape: false, shot: Store.capture("iphone", "session-keyboard-toolbar"), x: 3330, y: 1770, width: 480, rotate: 5, aux: true, strings: [0.16, 0.84], stringWidth: 16 });
     }
-    Store.hang(canvas, full, { device: "iphone", landscape: true, shot: Store.capture("iphone", "session-landscape-chevron"), x: 1920, y: 1158, width: 1620, stringWidth: 16 });
+    Store.hang(canvas, full, { device: "iphone", landscape: true, shot: Store.capture("iphone", "session-landscape-toolbar"), x: 1920, y: 1158, width: 1620, stringWidth: 16 });
     if (options.guides) Store.drawGuide(canvas, { x: 836, y: 765, width: 2168, height: 1030 }, full);
 </script>
 </body>

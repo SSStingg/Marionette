@@ -77,9 +77,9 @@ final class StoreScreenshots: XCTestCase {
     /// Opens the computer, and with `tidy` goes full screen without an input panel: the app
     /// remembers both from the last session.
     @MainActor
-    private func openSession(tidy: Bool = true) -> XCUIApplication {
+    private func openSession(tidy: Bool = true, preferences: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-MarionetteDiagnostics", "-MarionetteAppearance", "light"]
+        app.launchArguments = ["-MarionetteDiagnostics", "-MarionetteAppearance", "light", "-clipboard.mode", "off"] + preferences
         app.launch()
         app.buttons["computer-\(computer)"].waitToExist(30).tap()
         app.remoteDisplay.waitToExist(90)
@@ -125,18 +125,21 @@ final class StoreScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 1.2)
     }
 
-    /// Takes the three pictures of the toolbar: open, folded to its handle, and after the
-    /// handle has faded.
+    /// Takes the three pictures of the toolbar: folded to its handle, open, and after the handle has
+    /// faded. Folded first: the document's title bar is under the open toolbar.
     @MainActor
     private func captureToolbar(_ app: XCUIApplication, as name: String) {
         app.showControls()
-        pointAtDocument(app)
-        capture("\(name)-toolbar", settle: 0.8)
         app.buttons["collapse-controls"].waitToExist().tap()
         app.buttons["expand-controls"].waitToExist()
         // The handle fades a few seconds after the last touch, so this picture cannot wait long.
         pointAtDocument(app)
         capture("\(name)-chevron", settle: 0.3)
+        // Any other touch that brings the handle back might leave the document behind the desktop.
+        pointAtDocument(app)
+        app.buttons["expand-controls"].waitToExist().tap()
+        capture("\(name)-toolbar", settle: 1.0)
+        app.buttons["collapse-controls"].waitToExist().tap()
         _ = app.buttons["expand-controls"].waitForNonExistence(timeout: 20)
         capture("\(name)-clean", settle: 1.0)
     }
@@ -162,14 +165,17 @@ final class StoreScreenshots: XCTestCase {
     }
 
     /// The laptop pose of a half-open iPhone Duo, which is set in DeviceHub before this runs: the
-    /// picture above the fold and the input deck below it. Touches from here miss their controls in
-    /// that pose, so the session is only opened, and held for a person to finish in DeviceHub, who
-    /// then answers `hold`.
+    /// picture above the fold and the Mac keyboard below it. Touches from here miss their controls in
+    /// that pose, so the session opens with everything as the picture has it. It is then held for the
+    /// device to be cut out of DeviceHub's window, until `hold` is answered.
     @MainActor
     func testDocked() {
-        let app = openSession(tidy: false)
+        let app = openSession(tidy: false, preferences: [
+            "-session.dockedInputPanel", "deckKeyboard", "-session.fullScreen", "YES", "-session.controlsCollapsed", "YES",
+        ])
         print("STORE \(displayShape(app))")
-        capture("docked", settle: 3.0)
+        // The handle fades by itself.
+        capture("docked-keyboard", settle: 10.0)
         if let hold = environment["MARIONETTE_STORE_HOLD"].flatMap(TimeInterval.init) {
             ask("hold", timeout: hold, required: false)
         }

@@ -16,7 +16,7 @@
 #       HOLD=<seconds> keeps the last state of "docked" on screen until captures/duo/hold.done exists.
 #
 #   Scripts/store-assets.sh stage | unstage
-#       Through Scripts/with-test-host.sh: prepares the Mac the sessions show (its Dock hidden, a
+#       Through Scripts/with-test-host.sh: prepares the Mac the sessions show (its Dock and icons hidden, a
 #       document open in TextEdit), and puts it back.
 #
 #   Scripts/store-assets.sh cutout <screen capture> <X,Y,W,H>
@@ -116,10 +116,11 @@ capture() {
 
 # MARK: the Mac in the pictures
 
-# The app's control strip sits where a Mac's Dock is, so the Dock is hidden; and a bare desktop gives
-# a session nothing to show, so a document is opened. What the Dock was set to is kept in a file on
-# the Mac until unstage puts it back.
+# The Dock would take the lower part of a picture this small, so it is hidden, and so are the desktop's
+# icons, which other tests leave there; and a bare desktop gives a session nothing to show, so a
+# document is opened. What both were set to is kept in files on the Mac until unstage puts it back.
 dock_note='Library/Caches/marionette-store-assets-dock'
+icons_note='Library/Caches/marionette-store-assets-icons'
 
 stage() {
     : "${MARIONETTE_MAC_SHELL:?run this through Scripts/with-test-host.sh}"
@@ -127,8 +128,10 @@ stage() {
     "$MARIONETTE_MAC_SHELL" "
         [ -f ~/$dock_note ] || (defaults read com.apple.dock autohide 2>/dev/null || echo 0) > ~/$dock_note
         defaults write com.apple.dock autohide -bool true && killall Dock
+        [ -f ~/$icons_note ] || (defaults read com.apple.finder CreateDesktop 2>/dev/null || echo unset) > ~/$icons_note
+        defaults write com.apple.finder CreateDesktop -bool false && killall Finder
         open -a TextEdit ~/Documents/'$document'"
-    echo "The Mac is staged: its Dock is hidden and \"$document\" is open in TextEdit."
+    echo "The Mac is staged: its Dock and desktop icons are hidden and \"$document\" is open in TextEdit."
 }
 
 unstage() {
@@ -136,6 +139,14 @@ unstage() {
     "$MARIONETTE_MAC_SHELL" "
         killall TextEdit 2>/dev/null
         rm -f ~/Documents/'$document'
+        if [ -f ~/$icons_note ]; then
+            case \"\$(cat ~/$icons_note)\" in
+                unset) defaults delete com.apple.finder CreateDesktop ;;
+                1 | true) defaults write com.apple.finder CreateDesktop -bool true ;;
+            esac
+            rm -f ~/$icons_note
+            killall Finder
+        fi
         [ -f ~/$dock_note ] || exit 0
         if [ \"\$(cat ~/$dock_note)\" = 1 ]; then defaults write com.apple.dock autohide -bool true; else defaults write com.apple.dock autohide -bool false; fi
         rm -f ~/$dock_note
@@ -185,7 +196,7 @@ shot() {
 
 # features <device> <preview width> <preview height> <screenshot width> <screenshot height>
 features() {
-    [[ -f "$out/captures/$1/session-landscape-chevron.png" ]] || { echo "    (no landscape session for $1)"; return; }
+    [[ -f "$out/captures/$1/session-landscape-toolbar.png" ]] || { echo "    (no landscape session for $1)"; return; }
     page "promo.html?device=$1" "$2" "$3" "previews/$1/features-$2x$3.png"
     page "promo.html?device=$1" "$4" "$5" "previews/$1/features-$4x$5.png"
 }
@@ -211,21 +222,21 @@ render() {
         echo "==> iPhone 6.3-inch"
         shot iphone library 01-library 1206x2622,2622x1206
         shot iphone session-landscape-toolbar 02-session-toolbar 2622x1206
-        shot iphone session-keyboard-chevron 03-session-keyboard 1206x2622
+        shot iphone session-keyboard-toolbar 03-session-keyboard 1206x2622
         features iphone 886 1920 1206 2622
     fi
     if wanted ipad; then
         echo "==> iPad 13-inch"
         shot ipad library 01-library 2752x2064,2064x2752
         shot ipad session-landscape-toolbar 02-session-toolbar 2752x2064
-        shot ipad session-keyboard-chevron 03-session-keyboard 2064x2752
+        shot ipad session-keyboard-toolbar 03-session-keyboard 2064x2752
         features ipad 1200 1600 2064 2752
     fi
     if wanted duo; then
         echo "==> iPhone Duo, inner display"
         shot duo library 01-library 2853x2007,2007x2853
         shot duo session-landscape-toolbar 02-session-toolbar 2853x2007
-        shot duo session-keyboard-chevron 03-session-keyboard 2007x2853
+        shot duo session-keyboard-toolbar 03-session-keyboard 2007x2853
         shot duo docked-keyboard 04-laptop-pose 2007x2853
         features duo 886 1920 2007 2853
         if [[ -f "$out/captures/duo/laptop-pose.png" ]]; then

@@ -16,7 +16,7 @@ specifications. Every finished picture is an opaque PNG; the App Store refuses a
 |---|---|---|---|
 | `01-library` | 1206 × 2622 | 2752 × 2064 | 2853 × 2007 |
 | `02-session-toolbar`: full screen on its side, the toolbar open | 2622 × 1206 | 2752 × 2064 | 2853 × 2007 |
-| `03-session-keyboard`: upright, the system keyboard and its bar, the toolbar folded | 1206 × 2622 | 2064 × 2752 | 2007 × 2853 |
+| `03-session-keyboard`: upright, the system keyboard and its bar, the toolbar open | 1206 × 2622 | 2064 × 2752 | 2007 × 2853 |
 | `04-laptop-pose`: half open, the Mac keyboard below the fold | | | 2007 × 2853 |
 | `features`: the feature list around a framed session | 886 × 1920, 1206 × 2622 | 1200 × 1600, 2064 × 2752 | 886 × 1920, 2007 × 2853 |
 | `tiny-laptop`: the half-open device | | | 886 × 1920, 2007 × 2853 |
@@ -81,11 +81,11 @@ Scripts/with-test-host.sh Scripts/store-assets.sh capture <simulator udid> iphon
 Scripts/with-test-host.sh Scripts/store-assets.sh unstage
 ```
 
-- `stage` hides the Mac's Dock, because the toolbar's handle and the tip about it sit where the Dock is,
-  and opens the document in TextEdit, so that the desktop has something on it. `unstage` closes
-  TextEdit, removes the document and gives the Dock its setting back.
-- Each session set captures the toolbar three times: open (`-toolbar`), folded to its handle
-  (`-chevron`) and after the handle has faded (`-clean`).
+- `stage` hides the Mac's Dock, which would take the lower part of a picture this small, and the
+  icons on its desktop, and opens the document in TextEdit, so that the desktop has something on it.
+  `unstage` closes TextEdit, removes the document and puts the Dock and the icons back.
+- Each session set captures the toolbar three times: folded to its handle (`-chevron`), open
+  (`-toolbar`) and after the handle has faded (`-clean`). The pictures use the open one.
 - A touch on the Mac's desktop sends the document window behind Finder, and a pointer left on the
   bottom edge brings the Dock back. Before each picture the test therefore touches the window's
   title bar and the script opens TextEdit again over SSH.
@@ -104,19 +104,16 @@ because it ignores the rotation the test asks for.
 | Open, upright | `session-keyboard` |
 | Half open, upright | `docked` |
 
-The laptop pose needs a person:
+For the laptop pose:
 
 1. `HOLD=600 Scripts/with-test-host.sh Scripts/store-assets.sh capture <simulator udid> duo docked`
-   opens the session and waits.
-2. In DeviceHub's picture of the device, click the toolbar's keyboard control until the Mac keyboard
-   is below the fold, then Hide Toolbar. Wait for the handle to fade.
-3. `xcrun simctl io <simulator udid> screenshot --display=primary-1 Artifacts/app-store/captures/duo/docked-keyboard.png`
-   is the fourth screenshot.
-4. Take a screen capture of DeviceHub (`screencapture -x <file>`) with the pointer away from the
+   opens the session with the Mac keyboard below the fold and the toolbar hidden, takes
+   `docked-keyboard`, the fourth screenshot, and waits.
+2. Take a screen capture of DeviceHub (`screencapture -x <file>`) with the pointer away from the
    device, and cut the device out of it: `Scripts/store-assets.sh cutout <file> <X,Y,W,H>`, the
    region being a rectangle of DeviceHub's flat background around the device, in the capture's
    pixels. Zoom the device in first: this picture is enlarged for the largest promo image.
-5. `touch Artifacts/app-store/captures/duo/hold.done` ends the session.
+3. `touch Artifacts/app-store/captures/duo/hold.done` ends the session.
 
 ## Rendering
 

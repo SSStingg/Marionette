@@ -40,7 +40,7 @@
 <script src="lib.js"></script>
 <script>
     // promo.html?device=iphone|ipad|duo
-    // The feature list around a landscape session with the strip folded to its handle.
+    // The feature list around a landscape session with the toolbar open.
     const options = Store.parameters({ device: "iphone" });
     const features = [
         "High Performance (HEVC) Screen Sharing",
@@ -56,7 +56,7 @@
     fill("above", features.slice(0, 4));
     fill("below", features.slice(4));
     document.getElementById("lockup").innerHTML = Store.iconSVG() + "<span>Marionette</span>";
-    document.getElementById("device").innerHTML = Store.frameSVG(options.device, { landscape: true, href: Store.capture(options.device, "session-landscape-chevron") });
+    document.getElementById("device").innerHTML = Store.frameSVG(options.device, { landscape: true, href: Store.capture(options.device, "session-landscape-toolbar") });
 </script>
 </body>
 </html>
