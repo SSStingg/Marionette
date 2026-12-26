@@ -73,3 +73,20 @@ struct VerticalBarEdgeReader<Content: View>: View {
         var body: some View { content(edge) }
     }
 }
+
+/// Says whether the device is one that folds, however it is folded now.
+struct FoldableReader: View {
+    let action: (Bool) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear.onChange(of: canFold(proxy), initial: true) { _, canFold in action(canFold) }
+        }
+    }
+
+    private func canFold(_ proxy: GeometryProxy) -> Bool {
+        // Lying flat, the fold is there but not active.
+        if #available(iOS 27.1, *) { return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty }
+        return false
+    }
+}

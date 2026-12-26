@@ -336,6 +336,8 @@ import Testing
         #expect(SessionTool.fitting(tools, in: 600, isWindowed: false).count == 6)
         #expect(SessionTool.fitting(tools, in: 600, isWindowed: true).count == 5)
         #expect(SessionTool.fitting(tools, in: 5000, isWindowed: true) == tools)
+        #expect(SessionTool.fitting(tools, room: 3) == [.inputMode, .inputPanel, .fullScreen])
+        #expect(SessionTool.fitting(tools, room: -1).isEmpty)
     }
 
     @Test func aToolbarChosenInSettingsReachesAnOpenSession() throws {

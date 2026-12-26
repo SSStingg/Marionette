@@ -652,7 +652,14 @@ final class SessionFlowTests: XCTestCase {
         XCTAssertTrue(app.leaveButton.exists)
         app.buttons["expand-controls"].tap()
         app.enterFullScreen()
-        app.buttons["collapse-controls"].waitToExist().tap()
+        let fold = app.buttons["collapse-controls"].waitToExist()
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertEqual(app.leaveButton.frame.midX, fold.frame.midX, accuracy: 1, "upright, the bar goes down the side")
+            XCTAssertLessThan(app.leaveButton.frame.maxY, fold.frame.minY)
+        } else {
+            XCTAssertEqual(fold.frame.midY, hide.midY, accuracy: 1, "clear of the corner, where iPadOS resizes the window")
+        }
+        fold.tap()
         let handle = app.buttons["expand-controls"].waitToExist()
         XCTAssertTrue(app.leaveButton.waitForNonExistence(timeout: 5))
         handle.tap()

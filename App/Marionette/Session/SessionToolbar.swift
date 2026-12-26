@@ -8,7 +8,7 @@ import SwiftUI
 
 /// The session's controls, all in the navigation bar: Disconnect, and as one piece of glass Hide
 /// Toolbar, the tools the user chose, and a More menu with everything else. What does not fit moves to
-/// that menu by itself.
+/// that menu by itself. In full screen ``FullScreenToolbar`` takes its place.
 ///
 /// The bar hangs from the top trailing corner, and that glass rolls up into Hide Toolbar at its near
 /// end: the top of a bar at the side, the trailing end of one across the top. For that they have to be
@@ -83,7 +83,7 @@ struct SessionToolbar: ToolbarContent {
     }
 }
 
-private struct FoldToolbarButton: View {
+struct FoldToolbarButton: View {
     let session: SessionModel
     let isShown: Bool
     let barEdge: HorizontalEdge?
@@ -125,34 +125,9 @@ struct ToolbarGlyph {
     }
 }
 
-extension SessionModel {
-    /// Enters or leaves full screen. Without the clock above it, a bar at the side is higher up.
-    func changeFullScreen(_ fullScreen: Bool) {
-        UIWindow.crossFade { setFullScreen(fullScreen) }
-    }
-}
-
-extension UIWindow {
-    /// Makes a change that moves the bars, and fades from what was on screen to the outcome. The system
-    /// moves its bars in one step, whatever the animation, and a moment after the views under them.
-    static func crossFade(_ change: () -> Void) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?.keyWindow
-        let before = window?.snapshotView(afterScreenUpdates: false)
-        if let before {
-            before.isUserInteractionEnabled = false
-            window?.addSubview(before)
-        }
-        change()
-        guard let before else { return }
-        UIView.animate(withDuration: 0.25, delay: 0.1) { before.alpha = 0 } completion: { _ in before.removeFromSuperview() }
-    }
-}
-
-/// Where the toolbar would be while it is gone from full screen: a copy of the bar that is laid out by the
-/// system as the bar itself is, on any device and in any window, but neither seen nor touched. (An
-/// invisible bar in place would still take the touches meant for the remote display.) It is there only
-/// until it is ``settled``: VoiceOver finds its buttons, whatever is said about them.
+/// Where the system would have its bar in full screen: a copy of it that is laid out as the bar itself
+/// is, on any device and in any window, but neither seen nor touched. It is there only until it is
+/// ``settled``: VoiceOver finds its buttons, whatever is said about them.
 struct ToolbarMeasure: View {
     let session: SessionModel
     let width: Double
@@ -164,7 +139,7 @@ struct ToolbarMeasure: View {
         NavigationStack {
             Color.clear
                 .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { if $0 > 0 { place.topInset = $0 } }
-                .background { BarButtonReader { button, _ in place.button = button } settled: { settled() } }
+                .background { BarButtonReader { button, leave, _ in (place.button, place.leave) = (button, leave) } settled: { settled() } }
                 .toolbar { SessionToolbar(session: session, width: width, barEdge: barEdge, isFolded: true) }
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -176,7 +151,7 @@ struct ToolbarMeasure: View {
 /// Asks the system where it put Hide Toolbar and Paste in the bar this view is under. A bar's button
 /// says nothing of its place to SwiftUI, and a plain view, which would, is not put in a bar at the side.
 struct BarButtonReader: UIViewControllerRepresentable {
-    let moved: (_ fold: CGRect, _ paste: CGRect?) -> Void
+    let moved: (_ fold: CGRect, _ leave: CGRect?, _ paste: CGRect?) -> Void
     /// The buttons have had the time to get to where they stay.
     var settled: (() -> Void)?
 
@@ -189,7 +164,7 @@ struct BarButtonReader: UIViewControllerRepresentable {
     }
 
     final class Reader: UIViewController {
-        var moved: ((CGRect, CGRect?) -> Void)?
+        var moved: ((CGRect, CGRect?, CGRect?) -> Void)?
         var settled: (() -> Void)?
         private var reading: Task<Void, Never>?
         private var hasRead = false
@@ -226,56 +201,9 @@ struct BarButtonReader: UIViewControllerRepresentable {
             }
             guard let fold = place(of: String(localized: "Hide Toolbar"), String(localized: "Show Toolbar")) else { return }
             hasRead = true
-            moved?(fold, place(of: SessionTool.paste.title))
+            moved?(fold, place(of: String(localized: "Disconnect")), place(of: SessionTool.paste.title))
         }
     }
-}
-
-/// Gives the remote display the touches between the buttons of a bar across the top, which the bar
-/// would keep: in full screen the Mac's menu bar is there. Laid over everything; its buttons and the
-/// rest of the screen are left alone.
-struct BarGap: UIViewRepresentable {
-    func makeUIView(context: Context) -> GapView { GapView() }
-    func updateUIView(_ view: GapView, context: Context) {}
-
-    final class GapView: UIView {
-        private weak var display: InputCaptureView?
-
-        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-            if display?.window == nil { display = window.flatMap(Self.display) }
-            guard let display,
-                  let navigation = sequence(first: display as UIResponder, next: \.next).first(where: { $0 is UINavigationController }) as? UINavigationController,
-                  navigation.navigationBar.convert(navigation.navigationBar.bounds, to: self).contains(point),
-                  let item = navigation.topViewController?.navigationItem,
-                  let leading = frame(of: item.leadingItemGroups), let trailing = frame(of: item.trailingItemGroups + [item.pinnedTrailingGroup].compactMap(\.self))
-            else { return nil }
-            let (left, right) = leading.minX < trailing.minX ? (leading, trailing) : (trailing, leading)
-            guard point.x > left.maxX + 12, point.x < right.minX - 12 else { return nil }
-            return display.point(inside: convert(point, to: display), with: event) ? display : nil
-        }
-
-        /// The More menu is not among the groups, but between those that are.
-        private func frame(of groups: [UIBarButtonItemGroup]) -> CGRect? {
-            let frames = groups.flatMap(\.barButtonItems).compactMap { $0.frame(in: self) }.filter { !$0.isEmpty }
-            return frames.isEmpty ? nil : frames.reduce(.null) { $0.union($1) }
-        }
-
-        private static func display(in view: UIView) -> InputCaptureView? {
-            if let capture = view as? InputCaptureView, capture.surface == .stage { return capture }
-            return view.subviews.lazy.compactMap { display(in: $0) }.first
-        }
-    }
-}
-
-/// How much of the toolbar there is. The system animates its bar into one button, but does not let
-/// touches through beside it, nor the button fade: in full screen ``ControlsHandle`` then takes its
-/// place.
-enum ToolbarFold {
-    case open
-    /// The bar with the one button: folded out of full screen, or on the way to either of the others.
-    case button
-    /// Folded in full screen.
-    case gone
 }
 
 /// What decides where the bar's buttons are.
@@ -288,10 +216,22 @@ struct ToolbarLayout: Equatable {
 struct ToolbarPlace: Equatable {
     /// The button that folds it and brings it back, in the window's coordinates.
     var button: CGRect?
+    var leave: CGRect?
     /// Paste, or the More menu where that has no room.
     var paste: CGRect?
     /// What the bar takes at the top, the system's own reserve included.
     var topInset: Double?
+
+    /// The same with the buttons out of reach of a window's corners. iPadOS takes touches up to some
+    /// 50 points from one for resizing, and without the clock the system's bar goes up into there; this
+    /// is the height it has under the clock.
+    var clearOfCorners: ToolbarPlace {
+        guard UIDevice.current.userInterfaceIdiom == .pad, let button, button.midY < Self.clearOfCorner else { return self }
+        let down = Self.clearOfCorner - button.midY
+        return ToolbarPlace(button: button.offsetBy(dx: 0, dy: down), leave: leave?.offsetBy(dx: 0, dy: down), paste: paste, topInset: topInset.map { $0 + down })
+    }
+
+    private static let clearOfCorner = 54.0
 }
 
 extension SessionTool {
@@ -387,7 +327,7 @@ struct SessionToolControl: View {
     private var fullScreen: some View {
         let isOn = session.uiState.isFullScreen
         return Button(isOn ? "Exit Full Screen" : "Full Screen", systemImage: isOn ? "arrow.down.right.and.arrow.up.left" : tool.systemImage) {
-            session.changeFullScreen(!isOn)
+            session.setFullScreen(!isOn)
         }
         .accessibilityIdentifier(isOn ? "exit-full-screen" : "enter-full-screen")
     }
@@ -528,7 +468,7 @@ extension View {
 
 /// What the More menu always holds: the tools that are not in the bar, what the computer can be
 /// told to do, and the connection.
-private struct SessionMoreMenu: View {
+struct SessionMoreMenu: View {
     let session: SessionModel
     let barTools: [SessionTool]
 

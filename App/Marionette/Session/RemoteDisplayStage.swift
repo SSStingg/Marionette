@@ -13,6 +13,9 @@ import MarionetteKit
 /// Settings says to avoid it.
 struct RemoteDisplayStage: View {
     let session: SessionModel
+    /// What the app's own toolbar takes from the window's edges in full screen, once that is known.
+    let measuredBarInsets: EdgeInsets?
+    private var barInsets: EdgeInsets { measuredBarInsets ?? EdgeInsets() }
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.launchOptions) private var launchOptions
@@ -87,18 +90,15 @@ struct RemoteDisplayStage: View {
             // Laid out against the whole screen, so it can sit just above whatever is at the bottom: the
             // keyboard, the deck, or nothing.
             .overlay(alignment: .bottom) {
-                VerticalBarEdgeReader { edge in
-                    if session.uiState.isPasswordEntryPresented {
-                        PasswordEntryBar(
-                            session: session,
-                            bottomInset: insets.bottom,
-                            leadingInset: insets.leading,
-                            trailingInset: insets.trailing,
-                            barEdge: edge
-                        )
-                    }
+                if session.uiState.isPasswordEntryPresented {
+                    PasswordEntryBar(
+                        session: session,
+                        bottomInset: insets.bottom,
+                        leadingInset: max(insets.leading, barInsets.leading),
+                        trailingInset: max(insets.trailing, barInsets.trailing)
+                    )
+                    .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
                 }
-                .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
             }
             .overlay(alignment: .bottom) {
                 if !session.composedText.isEmpty {
@@ -111,7 +111,7 @@ struct RemoteDisplayStage: View {
             .overlay(alignment: .bottomTrailing) {
                 TransferOverlay(session: session)
                     .padding(.bottom, max(session.uiState.bottomObstruction + 8, insets.bottom + 4, 16))
-                    .padding(.trailing, max(insets.trailing, 16))
+                    .padding(.trailing, max(insets.trailing, barInsets.trailing + 8, 16))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
             }
@@ -126,16 +126,33 @@ struct RemoteDisplayStage: View {
         .background { Color.black.ignoresSafeArea() }
         .overlay { StageStatus(session: session) }
         .overlay(alignment: .top) {
-            // The drop well has the top of the picture while files are dragged there; a notice waits.
-            if let banner = session.banner, session.fileDrags.remoteDrag == nil {
+            // The drop well has the top of the picture while files are dragged there; a notice waits. It
+            // also waits for the toolbar's place, so as not to move once it is read.
+            if let banner = session.banner, session.fileDrags.remoteDrag == nil, measuredBarInsets != nil {
                 SessionBannerView(banner: banner) { session.dismissBanner() }
                     .padding(.horizontal)
-                    // With the bar gone, its button is in the top corner, and in a window smaller than
-                    // the screen the system's window controls are too; the notice sits below them.
-                    .padding(.top, session.uiState.showsFullScreen && !session.uiState.showsToolbar ? 56 : 8)
+                    .modifier(ClearOfBar(insets: barInsets, isBelowWindowControls: session.uiState.isWindowed))
                     // Like the bars, this floats over a picture whose surround is black.
                     .environment(\.colorScheme, .dark)
             }
+        }
+    }
+}
+
+/// Puts a notice at the top beside the toolbar that the app draws in full screen, or below it.
+private struct ClearOfBar: ViewModifier {
+    let insets: EdgeInsets
+    /// In a window smaller than the screen the system's window controls are in the top corner.
+    let isBelowWindowControls: Bool
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            let safeArea = proxy.safeAreaInsets
+            content
+                .padding(.top, max(insets.top - safeArea.top, isBelowWindowControls ? 48 : 0) + 8)
+                .padding(.leading, max(0, insets.leading - safeArea.leading))
+                .padding(.trailing, max(0, insets.trailing - safeArea.trailing))
+                .frame(maxWidth: .infinity)
         }
     }
 }

@@ -50,9 +50,12 @@ public enum SessionTool: String, Sendable, Hashable, Codable, CaseIterable, Iden
     ///   - buttonWidth: What a button takes in the bar, with the space around it, in points.
     public static func fitting(_ tools: [SessionTool], in width: Double, isWindowed: Bool, buttonWidth: Double = 56) -> [SessionTool] {
         // The three others, and the gaps around the tools.
-        let taken = isWindowed ? 5 : 4
-        let room = max(0, Int(width / buttonWidth) - taken)
-        let kept = Set((tools.filter(\.staysInBar) + tools.filter { !$0.staysInBar }).prefix(room))
+        fitting(tools, room: Int(width / buttonWidth) - (isWindowed ? 5 : 4))
+    }
+
+    /// The same for a bar with room for so many tools.
+    public static func fitting(_ tools: [SessionTool], room: Int) -> [SessionTool] {
+        let kept = Set((tools.filter(\.staysInBar) + tools.filter { !$0.staysInBar }).prefix(max(0, room)))
         return tools.filter(kept.contains)
     }
 

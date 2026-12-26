@@ -16,18 +16,15 @@ struct PasswordEntryBar: View {
     var bottomInset: CGFloat = 0
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
-    /// The side the system stands its bars up along, if it does.
-    var barEdge: HorizontalEdge?
 
     @State private var password = ""
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.foldContext) private var fold
 
-    /// Clear of the system's bars and of the fold, as ``ControlsHandle`` keeps.
+    /// Clear of the bars and of the fold.
     private func sidePadding(_ side: HorizontalEdge) -> CGFloat {
-        var inset = side == .leading ? leadingInset : trailingInset
-        if side == barEdge, session.uiState.showsFullScreen { inset = 0 }
+        let inset = side == .leading ? leadingInset : trailingInset
         guard side == .leading, fold.pose == .book, let division = fold.division else { return 12 + inset }
         return max(12 + inset, division.maxX + 8)
     }
