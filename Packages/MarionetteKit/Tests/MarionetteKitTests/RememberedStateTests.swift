@@ -113,7 +113,7 @@ import Testing
         #expect(model.uiState.inputPanel == .trackpad)
 
         var preferences = SessionPreferences(defaults: fixture.defaults)
-        preferences.inputPanel = .hidden
+        preferences.lastInputPanel = nil
         preferences.defaultInputPanel = .deckKeyboard
         preferences.save(to: fixture.defaults)
         let next = fixture.makeModel()
@@ -123,10 +123,34 @@ import Testing
     }
 
 
-    @Test func theNextSessionStartsTheWayTheLastOneWasLeft() throws {
+    /// Only which input comes up is kept, not that it was up.
+    @Test func theNextSessionStartsWithNothingAtTheBottomAndBringsUpTheLastInput() throws {
         let fixture = try Fixture()
         let first = fixture.makeModel()
         first.setInputPanel(.deckKeyboard)
+        let second = fixture.makeModel()
+        #expect(second.uiState.inputPanel == .hidden)
+        #expect(second.panelForKeyboardControl == .deckKeyboard)
+        second.toggleInputPanel()
+        #expect(second.uiState.inputPanel == .deckKeyboard)
+        second.setInputPanel(.trackpad)
+        // Hiding it, or anything else saved by a session that showed another, changes nothing.
+        second.toggleInputPanel()
+        first.setFullScreen(true)
+        #expect(fixture.makeModel().panelForKeyboardControl == .trackpad)
+
+        // Another default chosen in Settings, in a window beside this session.
+        var preferences = SessionPreferences(defaults: fixture.defaults)
+        preferences.lastInputPanel = nil
+        preferences.defaultInputPanel = .systemKeyboard
+        preferences.save(to: fixture.defaults)
+        second.toggleInputPanel()
+        #expect(second.uiState.inputPanel == .systemKeyboard)
+    }
+
+    @Test func theNextSessionStartsTheWayTheLastOneWasLeft() throws {
+        let fixture = try Fixture()
+        let first = fixture.makeModel()
         first.setFullScreen(true)
         first.setControlsCollapsed(true)
         first.setAccessoryPage(.functionKeys)
@@ -134,7 +158,6 @@ import Testing
         first.setInputMode(.trackpad)
 
         let next = fixture.makeModel()
-        #expect(next.uiState.inputPanel == .deckKeyboard)
         #expect(next.uiState.isFullScreen)
         #expect(next.uiState.areControlsCollapsed)
         #expect(next.uiState.accessoryPage == .functionKeys)
@@ -159,6 +182,41 @@ import Testing
 
         model.setFullScreen(false)
         #expect(model.uiState.viewport == before)
+        model.disconnect()
+    }
+
+    /// Only the camera takes room from the picture, and the remote display: not the bars, which come
+    /// and go, nor the home indicator.
+    @Test(arguments: [true, false]) func thePictureStaysClearOfTheCameraIfSettingsSaysSo(avoidsCamera: Bool) async throws {
+        var fixture = try Fixture()
+        fixture.computer.display = .fitToDevice
+        var preferences = SessionPreferences()
+        preferences.avoidsCamera = avoidsCamera
+        preferences.save(to: fixture.defaults)
+        let model = fixture.makeModel()
+        let bars = ViewInsets(top: 80, left: 60, bottom: 20, right: 60)
+        let camera = ViewRect(x: 1316, y: 400, width: 40, height: 130)
+        model.stageLayoutChanged(size: CGSize(width: 1376, height: 1032), safeArea: bars, cameras: [camera], deviceScale: 2)
+        model.start()
+        try await waitUntil { model.phase == .connected && !model.layout.displays.isEmpty }
+        let width = avoidsCamera ? 1316 : 1376
+        #expect(model.selectedDisplay?.pixelSize == PixelSize(width: width * 2, height: 1032 * 2))
+        #expect(model.uiState.viewport.contentFrame == ViewRect(x: 0, y: 0, width: Double(width), height: 1032))
+        model.disconnect()
+    }
+
+    /// The size asked for while connecting is the one asked for once the Mac has given its limits.
+    @Test func aPhoneHeldUprightGetsItsLargerTextDisplayAtTheFirstRequest() async throws {
+        var fixture = try Fixture()
+        fixture.computer.display = .fitToDevice
+        var preferences = SessionPreferences()
+        preferences.displayZoom = .largerText
+        preferences.save(to: fixture.defaults)
+        let model = fixture.makeModel()
+        model.stageLayoutChanged(size: CGSize(width: 402, height: 874), safeArea: .zero, deviceScale: 3)
+        model.start()
+        try await waitUntil { model.phase == .connected && !model.layout.displays.isEmpty }
+        #expect(model.selectedDisplay?.pixelSize == PixelSize(width: 604, height: 1312))
         model.disconnect()
     }
 
@@ -214,7 +272,7 @@ import Testing
         model.setInputPanel(.systemKeyboard)
         #expect(model.uiState.inputPanel == .deckKeyboard)
         // Unfolded, the panel docking replaced is back, and it was what stayed remembered.
-        #expect(SessionPreferences(defaults: fixture.defaults).inputPanel == .systemKeyboard)
+        #expect(SessionPreferences(defaults: fixture.defaults).lastInputPanel == .systemKeyboard)
         model.setDeckDocked(false)
         #expect(model.uiState.inputPanel == .systemKeyboard)
         #expect(model.uiState.isKeyboardRequested)
@@ -239,7 +297,7 @@ import Testing
         #expect(model.uiState.deckSurface == .trackpad)
         model.setDeckDocked(false)
         #expect(model.uiState.inputPanel == .hidden)
-        #expect(SessionPreferences(defaults: fixture.defaults).inputPanel == .hidden)
+        #expect(SessionPreferences(defaults: fixture.defaults).lastInputPanel == nil)
         #expect(model.panelForKeyboardControl == .systemKeyboard)
         model.toggleInputPanel()
         #expect(model.uiState.inputPanel == .systemKeyboard)
@@ -251,6 +309,18 @@ import Testing
         model.setInputPanel(.trackpad)
         model.setDeckDocked(true)
         #expect(model.uiState.deckSurface == .trackpad)
+        // The next session starts with nothing at the bottom, but folds to the trackpad too.
+        let next = fixture.makeModel()
+        next.setDeckDocked(true)
+        #expect(next.uiState.deckSurface == .trackpad)
+        // And to the default chosen in Settings, which does away with the one shown last.
+        var preferences = SessionPreferences(defaults: fixture.defaults)
+        preferences.lastInputPanel = nil
+        preferences.defaultInputPanel = .trackpad
+        preferences.save(to: fixture.defaults)
+        let another = fixture.makeModel()
+        another.setDeckDocked(true)
+        #expect(another.uiState.deckSurface == .trackpad)
     }
 
     @Test func foldedLikeALaptopTheLowerPaneHoldsWhatWasLastChosenThere() throws {

@@ -46,6 +46,8 @@ final class Bootstrap {
             // Each UI test starts from a first launch, tips included.
             try? Tips.resetDatastore()
         }
+        // Not over what a test or a picture of a real session is looking at.
+        if !environment.options.allowsSupportPrompts { Tips.hideAllTipsForTesting() }
         try? Tips.configure([.displayFrequency(.immediate)])
         ExternalDisplayController.shared.preferredModeOverride = environment.options.externalDisplayMode
         lifecycle = SessionLifecycle(sessions: environment.sessions)

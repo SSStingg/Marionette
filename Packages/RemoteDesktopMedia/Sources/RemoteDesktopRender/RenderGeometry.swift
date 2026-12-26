@@ -16,8 +16,6 @@ public struct RenderGeometry: Sendable, Hashable {
     /// Where the *whole* remote display lands, in layer points with a top-left origin. It may extend
     /// past the layer (zoomed in) or cover only part of it (letterboxed).
     public var contentFrame: CGRect
-    /// Backing scale of the remote display (`RemoteDisplay.scale`).
-    public var remoteScale: Double
     /// Origin of the display inside the remote desktop (`RemoteDisplay.frameInDesktop`), used to bring
     /// `CursorState.position`, which is in desktop pixels, into this display.
     public var desktopOrigin: PixelPoint
@@ -26,13 +24,11 @@ public struct RenderGeometry: Sendable, Hashable {
         viewSize: CGSize = .zero,
         deviceScale: Double = 2,
         contentFrame: CGRect = .zero,
-        remoteScale: Double = 1,
         desktopOrigin: PixelPoint = .zero
     ) {
         self.viewSize = viewSize
         self.deviceScale = deviceScale
         self.contentFrame = contentFrame
-        self.remoteScale = remoteScale
         self.desktopOrigin = desktopOrigin
     }
 
@@ -82,9 +78,9 @@ enum CursorLayout {
 
     /// The rectangle the cursor image covers, in layer points.
     ///
-    /// The image scales with the desktop, so it looks exactly as it would on the remote machine, but
-    /// never shrinks below its natural point size: zoomed out on a phone, a pointer drawn to scale
-    /// would be a few pixels across and impossible to find.
+    /// The image keeps its natural point size at every zoom, as the pointer does in Screen Sharing
+    /// on a Mac. Drawn to scale it would be a few pixels across on a phone, and zoomed in it would be
+    /// a blur over what it points at: a Mac sends shapes at one pixel per point.
     static func frame(
         pointer: PixelPoint,
         image: CursorImage,
@@ -95,9 +91,7 @@ enum CursorLayout {
         let pointsPerPixelX = geometry.contentFrame.width / Double(displayPixelSize.width)
         let pointsPerPixelY = geometry.contentFrame.height / Double(displayPixelSize.height)
         let imageScale = image.scale > 0 ? image.scale : 1
-        let remoteScale = geometry.remoteScale > 0 ? geometry.remoteScale : 1
-        let magnification = max(remoteScale * pointsPerPixelX, 1)
-        let pointsPerImagePixel = magnification / imageScale
+        let pointsPerImagePixel = 1 / imageScale
         let anchor = CGPoint(
             x: geometry.contentFrame.minX + pointer.x * pointsPerPixelX,
             y: geometry.contentFrame.minY + pointer.y * pointsPerPixelY

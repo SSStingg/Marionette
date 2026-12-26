@@ -7,7 +7,7 @@ import Testing
 
 /// A trackpad surface of its own behaves like a Mac's: gestures go to the remote app.
 private func macTrackpad() -> TrackpadInterpreter {
-    var configuration = GestureConfiguration()
+    var configuration = GestureConfiguration.testing
     configuration.forwardsGestures = true
     configuration.pointerAcceleration = false
     return TrackpadInterpreter(configuration: configuration, zoomAnchor: .pointer)
@@ -76,7 +76,7 @@ private extension [InteractionEffect] {
         #expect(rig.up(1, 140, 150, at: 0.09).isEmpty)
         #expect(!rig.interpreter.isIdle)
         let deadline = try! #require(rig.interpreter.nextDeadline)
-        #expect(approximately(deadline, 0.09 + GestureConfiguration().doubleTapInterval))
+        #expect(approximately(deadline, 0.09 + GestureConfiguration.testing.doubleTapInterval))
         let clicked = rig.advance(to: deadline)
         #expect(clicked.pointers.map(\.buttons) == [[], .secondary, []])
         #expect(rig.interpreter.isIdle)
@@ -160,7 +160,7 @@ private extension [InteractionEffect] {
 
     @Test func theRemoteDisplaysOwnTrackpadStillZoomsTheView() {
         // Without forwarding (touches on the picture itself), a pinch zooms the local view.
-        var rig = Rig(TrackpadInterpreter(zoomAnchor: .touchCentroid))
+        var rig = Rig(TrackpadInterpreter(configuration: .testing, zoomAnchor: .touchCentroid))
         rig.down(0, 100, 150, at: 0)
         rig.down(1, 200, 150, at: 0.01)
         rig.send([sample(0, .moved, 80, 150, 0.05), sample(1, .moved, 220, 150, 0.05)])

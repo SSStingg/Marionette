@@ -298,6 +298,9 @@ public final class DisplayRenderer: Sendable {
     static func configure(_ layer: CAMetalLayer, forHDR isHDR: Bool) {
         layer.pixelFormat = isHDR ? RenderCore.hdrPixelFormat : RenderCore.pixelFormat
         layer.wantsExtendedDynamicRangeContent = isHDR
+        // In a screenshot made with an iPhone's buttons, iOS 27 mirrors a layer that has HDR metadata
+        // and framebuffer-only drawables top to bottom. On screen it is right either way.
+        layer.framebufferOnly = !isHDR
         layer.edrMetadata = isHDR
             ? CAEDRMetadata.hdr10(minLuminance: 0.0005, maxLuminance: assumedPeakNits, opticalOutputScale: Float(RenderCore.referenceWhiteNits))
             : nil

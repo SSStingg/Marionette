@@ -59,6 +59,16 @@ public enum DeckSurface: Sendable, Hashable {
     case keyboard
 }
 
+extension DisplayZoom {
+    public var title: String {
+        switch self {
+        case .largerText: String(localized: "Larger Text", bundle: #bundle)
+        case .standard: String(localized: "Default", bundle: #bundle)
+        case .moreSpace: String(localized: "More Space", bundle: #bundle)
+        }
+    }
+}
+
 /// Which keys the bar above the system keyboard is showing.
 public enum AccessoryPage: String, Sendable, Hashable, Codable {
     /// Modifiers, escape, tab, forward delete and the arrows.
@@ -132,7 +142,10 @@ public enum DisplayEdge: String, Sendable, Hashable, Codable, CaseIterable {
 /// last had it, in whichever session that was.
 public struct SessionPreferences: Sendable, Hashable {
     public var inputMode: InputMode = .trackpad
-    public var inputPanel: InputPanel = .hidden
+    /// The panel shown last, in whichever session that was: what the keyboard control brings up.
+    /// `nil` until one is shown, and again when ``defaultInputPanel`` is changed. A session starts
+    /// with nothing on screen whatever it is. Never ``InputPanel/hidden``.
+    public var lastInputPanel: InputPanel?
     /// What the keyboard control shows when pressed with nothing showing, until another is chosen
     /// from its menu (Settings). Never ``InputPanel/hidden``.
     public var defaultInputPanel: InputPanel = .systemKeyboard
@@ -164,6 +177,12 @@ public struct SessionPreferences: Sendable, Hashable {
     /// The side of Display 1 where a trackpad's pointer goes on to Display 2 (and of Display 2 to
     /// Display 3); it comes back across the opposite side.
     public var secondaryDisplayEdge: DisplayEdge = .right
+    /// How much a display made to fit this device shows on it.
+    public var displayZoom: DisplayZoom = .standard
+    /// The picture stays beside or below the camera rather than run under it.
+    public var avoidsCamera = false
+    /// Return follows the login password when the paste control types it.
+    public var pressesReturnAfterLoginPassword = false
 
     public static let pointerSpeedRange: ClosedRange<Double> = 0.5...2.0
 
@@ -186,10 +205,13 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let pictureInPictureKey = "session.pictureInPicture"
     private static let positionKey = "session.performancePosition"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
+    private static let displayZoomKey = "display.zoom"
+    private static let avoidsCameraKey = "display.avoidsCamera"
+    private static let returnAfterLoginPasswordKey = "input.returnAfterLoginPassword"
 
     public init(defaults: UserDefaults) {
         if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
-        if let raw = defaults.string(forKey: Self.inputPanelKey), let panel = InputPanel(rawValue: raw) { inputPanel = panel }
+        if let raw = defaults.string(forKey: Self.inputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden { lastInputPanel = panel }
         if let raw = defaults.string(forKey: Self.defaultInputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden {
             defaultInputPanel = panel
         }
@@ -219,11 +241,14 @@ public struct SessionPreferences: Sendable, Hashable {
         }
         if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
         if let raw = defaults.string(forKey: Self.secondaryDisplayEdgeKey), let edge = DisplayEdge(rawValue: raw) { secondaryDisplayEdge = edge }
+        if let raw = defaults.string(forKey: Self.displayZoomKey), let zoom = DisplayZoom(rawValue: raw) { displayZoom = zoom }
+        avoidsCamera = defaults.bool(forKey: Self.avoidsCameraKey)
+        pressesReturnAfterLoginPassword = defaults.bool(forKey: Self.returnAfterLoginPasswordKey)
     }
 
     public func save(to defaults: UserDefaults) {
         defaults.set(inputMode.rawValue, forKey: Self.inputModeKey)
-        defaults.set(inputPanel.rawValue, forKey: Self.inputPanelKey)
+        defaults.set(lastInputPanel?.rawValue, forKey: Self.inputPanelKey)
         defaults.set(defaultInputPanel.rawValue, forKey: Self.defaultInputPanelKey)
         defaults.set(dockedInputPanel?.rawValue, forKey: Self.dockedInputPanelKey)
         defaults.set(isFullScreen, forKey: Self.fullScreenKey)
@@ -243,6 +268,9 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(isPictureInPictureEnabled, forKey: Self.pictureInPictureKey)
         defaults.set([Double(performancePosition.x), Double(performancePosition.y)], forKey: Self.positionKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
+        defaults.set(displayZoom.rawValue, forKey: Self.displayZoomKey)
+        defaults.set(avoidsCamera, forKey: Self.avoidsCameraKey)
+        defaults.set(pressesReturnAfterLoginPassword, forKey: Self.returnAfterLoginPasswordKey)
     }
 
     public var gestureConfiguration: GestureConfiguration {
@@ -275,7 +303,7 @@ public final class SessionUIState {
     public internal(set) var pointerDisplay: DisplayID?
     public internal(set) var inputMode: InputMode
     /// What the keyboard control last chose for the bottom of the screen.
-    public internal(set) var inputPanel: InputPanel
+    public internal(set) var inputPanel = InputPanel.hidden
     /// True while the layout has given the deck a pane of its own (a device folded like a laptop).
     /// Reported by the view layer; it is a fact about the device's pose, not a user choice.
     public internal(set) var isDeckDocked = false
@@ -310,7 +338,6 @@ public final class SessionUIState {
 
     init(preferences: SessionPreferences) {
         inputMode = preferences.inputMode
-        inputPanel = preferences.inputPanel
         isFullScreen = preferences.isFullScreen
         areControlsCollapsed = preferences.areControlsCollapsed
         accessoryPage = preferences.accessoryPage

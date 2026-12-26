@@ -147,3 +147,27 @@ public struct ViewRect: Sendable, Hashable, Codable {
         )
     }
 }
+
+extension ViewInsets {
+    /// What to leave free at the edges of a view of `size` points so that no camera covers anything
+    /// in it: a strip along the edge each camera is nearest to, or in a corner, along the side.
+    ///
+    /// `regions` are the cameras and, on an iPhone Duo, the area around its camera that the system
+    /// and the toolbars draw in. That one is no hole in the screen, and its size changes with the
+    /// toolbars, so it has no part in this.
+    public static func clearing(_ regions: [ViewRect], in size: ViewSize) -> ViewInsets {
+        func contains(_ outer: ViewRect, _ inner: ViewRect) -> Bool {
+            outer != inner && outer.minX <= inner.minX && outer.maxX >= inner.maxX && outer.minY <= inner.minY && outer.maxY >= inner.maxY
+        }
+        let cameras = regions.filter { region in !regions.contains { contains(region, $0) } }
+        return cameras.reduce(.zero) { insets, camera in
+            let (right, bottom) = (size.width - camera.maxX, size.height - camera.maxY)
+            let isAtTheSide = min(camera.minX, right) <= min(camera.minY, bottom) + min(camera.width, camera.height) / 2
+            return insets.union(
+                isAtTheSide
+                    ? (camera.minX < right ? ViewInsets(left: camera.maxX) : ViewInsets(right: size.width - camera.minX))
+                    : (camera.minY < bottom ? ViewInsets(top: camera.maxY) : ViewInsets(bottom: size.height - camera.minY))
+            )
+        }
+    }
+}

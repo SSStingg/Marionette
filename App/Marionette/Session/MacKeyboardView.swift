@@ -46,8 +46,7 @@ struct MacKeyboardView: View {
                 tone: key.role == .character ? .character : .control,
                 accessibilityName: key.accessibilityName,
                 pressed: pressed,
-                onPress: { session.keyDown(key.key) },
-                onRelease: { session.keyUp(key.key) }
+                onPress: { session.tapBarKey(key.key) }
             ) {
                 Text(legend)
                     .font(.system(key.role == .character ? .title3 : .footnote, design: .rounded))

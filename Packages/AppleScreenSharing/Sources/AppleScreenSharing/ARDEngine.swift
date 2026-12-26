@@ -409,9 +409,11 @@ actor ARDEngine {
                 core.cursorUpdates.send(state)
             }
         case .keyboardSource(let source):
+            core.note("keyboard: \(source.inputSourceID)")
             let changed: Bool = core.shared.withLock { shared in
-                let wasSecure = shared.keyboardSource?.isSecureInputActive ?? false
-                shared.keyboardSource = source
+                let wasSecure = shared.isSecureInputActive ?? false
+                defer { shared.isSecureInputActive = source.isSecureInputActive }
+                shared.inputSource = source.inputSourceID.isEmpty ? nil : source.inputSourceID
                 // Not secure is the normal state; only a change is worth a notice.
                 return wasSecure != source.isSecureInputActive
             }

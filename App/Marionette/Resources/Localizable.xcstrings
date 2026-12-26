@@ -561,6 +561,22 @@
         }
       }
     },
+    "Avoid Camera" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avoid Camera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "避开摄像头"
+          }
+        }
+      }
+    },
     "Browse the Mac’s Files" : {
       "localizations" : {
         "en" : {
@@ -1089,6 +1105,22 @@
         }
       }
     },
+    "Controls Are Hidden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controls Are Hidden"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "控制项已隐藏"
+          }
+        }
+      }
+    },
     "Copied" : {
       "localizations" : {
         "en" : {
@@ -1453,6 +1485,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示器"
+          }
+        }
+      }
+    },
+    "Display Zoom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display Zoom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示缩放"
+          }
+        }
+      }
+    },
+    "Display Zoom applies to computers set to Fit This Device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display Zoom applies to computers set to Fit This Device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示缩放适用于设为「适配此设备」的电脑。"
           }
         }
       }
@@ -2769,6 +2833,22 @@
         }
       }
     },
+    "Leaving the app during a session keeps it connected in a floating window." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leaving the app during a session keeps it connected in a floating window."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话中离开应用时，在悬浮小窗里保持连接。"
+          }
+        }
+      }
+    },
     "Left Arrow" : {
       "localizations" : {
         "en" : {
@@ -3777,38 +3857,6 @@
         }
       }
     },
-    "Picture in Picture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Picture in Picture"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画中画"
-          }
-        }
-      }
-    },
-    "Leaving the app during a session keeps it connected in a floating window." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leaving the app during a session keeps it connected in a floating window."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话中离开应用时，在悬浮小窗里保持连接。"
-          }
-        }
-      }
-    },
     "Performance Overlay" : {
       "localizations" : {
         "en" : {
@@ -3853,6 +3901,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "pg up"
+          }
+        }
+      }
+    },
+    "Picture in Picture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture in Picture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画中画"
           }
         }
       }
@@ -3917,6 +3981,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按住可查看更多粘贴方式。"
+          }
+        }
+      }
+    },
+    "Press Return After Login Password" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Return After Login Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录密码后按回车键"
           }
         }
       }
@@ -5213,6 +5293,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点一次对下一个按键有效，再轻点一次锁定"
+          }
+        }
+      }
+    },
+    "Tap the display to show them again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the display to show them again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按画面即可再次显示。"
           }
         }
       }

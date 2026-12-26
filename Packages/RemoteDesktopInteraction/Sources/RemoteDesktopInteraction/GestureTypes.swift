@@ -127,7 +127,15 @@ public struct GestureConfiguration: Sendable, Hashable {
     public var tapSlop = 10.0
     /// Longest a two-finger tap may last, measured from the second finger landing.
     public var maximumTapDuration = 0.30
-    public var longPressDuration = 0.45
+    /// Touch mode: how long a finger stays put to press and hold. Longer than iOS's own half second:
+    /// a finger that rests before it scrolls or drags must not click.
+    public var longPressDuration = 0.65
+    /// The same on a trackpad, where a finger often rests before it moves the pointer, and a double
+    /// tap drags too.
+    public var trackpadLongPressDuration = 0.8
+    /// The longest a finger rests on a trackpad and still clicks as it lifts. One that stays longer
+    /// was resting: nothing under it shows that it would click.
+    public var maximumTrackpadTapDuration = 0.45
     /// Longest pause between two taps of a double tap (first lift to second touch).
     public var doubleTapInterval = 0.30
     /// Touch mode: how far apart the two taps of a double tap may land.

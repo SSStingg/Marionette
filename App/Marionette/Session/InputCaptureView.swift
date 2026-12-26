@@ -66,10 +66,12 @@ struct InputCapture: UIViewRepresentable {
     }
 }
 
-final class InputCaptureView: UIView, UIKeyInput, UIPointerInteractionDelegate {
+final class InputCaptureView: UIView, UIPointerInteractionDelegate {
     weak var session: SessionModel? {
         didSet {
-            if session !== oldValue { accessory = nil }
+            guard session !== oldValue else { return }
+            accessory = nil
+            if surface == .stage { session?.onKeyboardDocumentReset = { [weak self] in self?.documentWasReset() } }
         }
     }
 
@@ -106,11 +108,16 @@ final class InputCaptureView: UIView, UIKeyInput, UIPointerInteractionDelegate {
         backgroundColor = .clear
         // VoiceOver users operate the remote machine by touching through, as with any canvas.
         accessibilityTraits = .allowsDirectInteraction
+        addInteraction(UIScribbleInteraction(delegate: self))
         // The whole screen is the picture: feeling for the controls must not click on the Mac. The
         // trackpad below is a surface of its own and is touched at once, like the real thing.
         if surface == .stage { accessibilityDirectTouchOptions = .requiresActivation }
         if surface == .stage {
             accessibilityIdentifier = "remote-display"
+            // The undo, redo and paste buttons an iPad puts over a text view's keyboard would act on
+            // stand-in text, and take a row from the picture.
+            inputAssistantItem.leadingBarButtonGroups = []
+            inputAssistantItem.trailingBarButtonGroups = []
             let center = NotificationCenter.default
             center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
             center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -433,20 +440,15 @@ final class InputCaptureView: UIView, UIKeyInput, UIPointerInteractionDelegate {
     /// remote machine.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
-    var hasText: Bool { true }
+    weak var inputDelegate: (any UITextInputDelegate)?
+    lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
 
-    func insertText(_ text: String) {
-        // A hardware key already went out as a key event; if the system delivers its text as well,
-        // typing it again would double every character.
-        if let last = lastHardwareText, last.text == text, ProcessInfo.processInfo.systemUptime - last.time < 0.05 {
-            lastHardwareText = nil
-            return
-        }
-        session?.insertText(text)
-    }
-
-    func deleteBackward() {
-        session?.deleteBackward()
+    /// A hardware key already went out as a key event; if the system delivers its text as well,
+    /// typing it again would double every character.
+    func isRepeatOfHardwareKey(_ text: String) -> Bool {
+        guard let last = lastHardwareText, last.text == text, ProcessInfo.processInfo.systemUptime - last.time < 0.05 else { return false }
+        lastHardwareText = nil
+        return true
     }
 
     // What is typed goes to another computer verbatim: nothing may be corrected, capitalised,

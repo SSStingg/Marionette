@@ -295,6 +295,24 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testHiddenControlsTip() {
+        capture("17b-session-hidden-controls-tip", scenario: "hp", autoConnect: true, extra: ["-session.controlsCollapsed", "YES"], settle: 1.5) { app in
+            waitForSession(app)
+            app.staticTexts["Controls Are Hidden"].waitToExist()
+        }
+    }
+
+    /// On its side, where the camera is beside the picture.
+    @MainActor
+    func testSessionClearOfTheCamera() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        capture("17c-session-clear-of-camera-landscape", scenario: "fit-to-device", autoConnect: true, extra: ["-display.avoidsCamera", "YES", "-session.fullScreen", "YES"], settle: 2) { app in
+            waitForSession(app)
+        }
+    }
+
+    @MainActor
     func testSettings() {
         capture("26-settings") { app in
             app.buttons["computer-Studio Mac"].waitToExist()

@@ -10,6 +10,12 @@ import Testing
 
 @MainActor
 @Suite struct ExternalDisplayTests {
+    /// What Apple gives for a conventional backlit screen, an HDR monitor, an OLED iPhone and an XDR iPad.
+    @Test func onlyAnHDRDisplaysHeadroomCountsAsHDR() {
+        #expect([1, 2].allSatisfy { !ExternalScreen.isHDR(potentialHeadroom: $0) })
+        #expect([5, 8, 16].allSatisfy { ExternalScreen.isHDR(potentialHeadroom: $0) })
+    }
+
     private let monitor = ExternalScreen(size: ViewSize(width: 1920, height: 1080), scale: 1)
 
     @Test func nothingIsOfferedWithoutAMonitor() async throws {

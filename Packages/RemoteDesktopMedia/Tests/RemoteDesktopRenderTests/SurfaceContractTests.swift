@@ -146,6 +146,7 @@ import Testing
         #expect(renderer.layer.pixelFormat == .bgr10a2Unorm)
         #expect(renderer.layer.wantsExtendedDynamicRangeContent)
         #expect(renderer.layer.edrMetadata != nil)
+        #expect(!renderer.layer.framebufferOnly, "an iPhone's screenshot would mirror the picture")
         #expect(CGColorSpaceIsPQBased(try #require(renderer.layer.colorspace)))
 
         renderer.submit(try frame(alpha: 255, tagging: .colorSpace(CGColorSpace.displayP3)))
@@ -153,6 +154,7 @@ import Testing
         #expect(renderer.layer.pixelFormat == .bgra8Unorm)
         #expect(!renderer.layer.wantsExtendedDynamicRangeContent)
         #expect(renderer.layer.edrMetadata == nil)
+        #expect(renderer.layer.framebufferOnly)
         #expect(renderer.layer.colorspace?.name == CGColorSpace.displayP3)
     }
 

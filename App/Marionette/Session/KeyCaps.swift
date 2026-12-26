@@ -28,9 +28,7 @@ enum KeyTone {
 }
 
 /// One key of an on-screen keyboard. A key cap is content, so it is an opaque surface, never glass.
-///
-/// Reports press and release separately: the remote machine sees the key held while the finger is
-/// down and does its own key repeat.
+/// It does not decide what a touch means: that is the session model's, or the deck's.
 struct KeyCap<Label: View>: View {
     typealias Tone = KeyTone
 
@@ -40,59 +38,62 @@ struct KeyCap<Label: View>: View {
     /// Whether a finger is on the key, when something else reads the touches (the Mac keyboard's
     /// deck). `nil`: the key reads its own.
     var pressed: Bool?
-    var onPress: () -> Void
-    var onRelease: () -> Void
+    var onTouch: (KeyTouch) -> Void = { _ in }
+    /// VoiceOver's press.
+    let onPress: () -> Void
     @ViewBuilder var label: Label
 
     @State private var isPressed = false
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         label
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(tone == .active ? Color.white : Color.primary)
-            .background(tone.fill(isPressed: pressed ?? isPressed, in: colorScheme), in: .rect(cornerRadius: 6))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.25), radius: 0, y: 1)
-            .contentShape(.rect)
-            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 44, perform: {}, onPressingChanged: { pressing in
-                guard pressed == nil, pressing != isPressed else { return }
-                isPressed = pressing
-                if pressing { onPress() } else { onRelease() }
-            })
-            .onDisappear {
-                // A key that goes away while held (the page was switched) must still come up.
-                if isPressed {
-                    isPressed = false
-                    onRelease()
+            .modifier(KeyCapSurface(tone: tone, isPressed: pressed ?? isPressed))
+            .overlay {
+                if pressed == nil {
+                    KeyTouchReader { touch in
+                        switch touch {
+                        case .began: isPressed = true
+                        case .ended: isPressed = false
+                        case .moved: break
+                        }
+                        onTouch(touch)
+                    }
                 }
             }
             .accessibilityElement()
             .accessibilityLabel(accessibilityName)
             .accessibilityValue(accessibilityValue)
             .accessibilityAddTraits([.isButton, .isKeyboardKey])
-            .accessibilityAction {
-                onPress()
-                onRelease()
-            }
+            .accessibilityAction(.default, onPress)
+    }
+}
+
+/// A key's face.
+private struct KeyCapSurface: ViewModifier {
+    let tone: KeyTone
+    let isPressed: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(tone == .active ? Color.white : Color.primary)
+            .background(tone.fill(isPressed: isPressed, in: colorScheme), in: .rect(cornerRadius: 6))
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.25), radius: 0, y: 1)
+            .contentShape(.rect)
     }
 }
 
 /// A button among the keys that acts on the deck rather than typing: it looks like a key that does
 /// not type.
 struct KeyCapButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var colorScheme
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(Color.primary)
-            .background(KeyTone.control.fill(isPressed: configuration.isPressed, in: colorScheme), in: .rect(cornerRadius: 6))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.25), radius: 0, y: 1)
-            .contentShape(.rect)
+        configuration.label.modifier(KeyCapSurface(tone: .control, isPressed: configuration.isPressed))
     }
 }
 
-/// A modifier key with its three states: off, on for the next key, and locked.
+/// A modifier key with its three states: off, on for the next key, and locked. It changes when a
+/// finger lands on it, and back if that finger turns out to scroll the bar.
 struct ModifierKeyCap: View {
     let session: SessionModel
     let modifier: ModifierLatch.Modifier
@@ -100,6 +101,7 @@ struct ModifierKeyCap: View {
     var side: ModifierLatch.Side = .left
     var label: String?
     var pressed: Bool?
+    @State private var undo: (() -> Void)?
     @ScaledMetric(relativeTo: .caption2) private var lockSize: CGFloat = 7
 
     var body: some View {
@@ -109,8 +111,14 @@ struct ModifierKeyCap: View {
             accessibilityName: Self.name(of: modifier),
             accessibilityValue: state == .off ? String(localized: "Off") : state == .oneShot ? String(localized: "On for the next key") : String(localized: "Locked"),
             pressed: pressed,
-            onPress: { session.tapModifier(modifier, side: side) },
-            onRelease: {}
+            onTouch: { touch in
+                switch touch {
+                case .began: undo = session.barModifierTouched(modifier, side: side)
+                case .ended(.takenToScroll(hasMoved: true)): undo?()
+                case .moved, .ended: break
+                }
+            },
+            onPress: { session.tapModifier(modifier, side: side) }
         ) {
             VStack(spacing: 0) {
                 Text(label ?? modifier.symbol)
@@ -140,22 +148,25 @@ struct ModifierKeyCap: View {
     }
 }
 
-/// A key that sends one key code: down while pressed, up when let go.
+/// A key of the bar that sends one key code.
 struct SessionKeyCap: View {
     let session: SessionModel
     let key: KeyCode
     let title: String
     let name: String
     var systemImage: String?
-    var tone: KeyCap<AnyView>.Tone = .control
+    var tone: KeyTone = .control
+    /// Not state itself: it is read once more when the key has gone.
+    @State private var touch = Touch()
+
+    private final class Touch {
+        var id: Int?
+    }
 
     var body: some View {
-        KeyCap(
-            tone: tone,
-            accessibilityName: name,
-            onPress: { session.keyDown(key) },
-            onRelease: { session.keyUp(key) }
-        ) {
+        KeyCap(tone: tone, accessibilityName: name, onTouch: touched) {
+            session.tapBarKey(key)
+        } label: {
             AnyView(
                 Group {
                     if let systemImage {
@@ -170,5 +181,17 @@ struct SessionKeyCap: View {
             )
         }
         .accessibilityIdentifier("key-\(name)")
+    }
+
+    private func touched(_ change: KeyTouch) {
+        switch change {
+        case .began:
+            touch.id = session.barKeyTouched(key)
+        case .moved:
+            if let id = touch.id { session.barTouchMoved(id) }
+        case .ended(let end):
+            if let id = touch.id { session.barTouchEnded(id, end) }
+            touch.id = nil
+        }
     }
 }

@@ -66,6 +66,9 @@ public final class SessionModel: Identifiable {
         }
     }
 
+    /// How long a finger stays still on an on-screen key before the key is held down.
+    public nonisolated static let keyHoldDelay = Duration.seconds(DeckTouchRecognizer.holdDelay)
+
     // MARK: Observable snapshot
 
     public nonisolated let id: UUID
@@ -215,10 +218,16 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored private var directTouch: DirectTouchInterpreter?
     @ObservationIgnored private var stageTrackpad = TrackpadInterpreter(zoomAnchor: .touchCentroid)
     @ObservationIgnored private var deckTrackpad = TrackpadInterpreter(zoomAnchor: .pointer)
+    @ObservationIgnored private var barTouches = BarKeyTouches()
+    @ObservationIgnored private var nextBarTouch = 0
+    /// Bumped when everything is let go of: what fingers on the bar began before means nothing after.
+    @ObservationIgnored private var barTouchGeneration = 0
+    /// The key tapped on the bar just now, still down for a moment.
+    @ObservationIgnored private var tappedBarKey: (key: KeyCode, release: Task<Void, Never>)?
     /// Which of the deck's touches type and which are the trackpad's while the Mac keyboard is up.
     @ObservationIgnored private var deckTouches = DeckTouchRecognizer()
     @ObservationIgnored private var heldButtons: PointerButtons = []
-    /// The input settings read when the session opened (scroll direction, pointer speed).
+    /// The settings read when the session opened (scroll direction, pointer speed, display zoom).
     @ObservationIgnored private let inputPreferences: SessionPreferences
     /// Mouse, trackpad and Pencil: an absolute pointer with its own set of held buttons.
     @ObservationIgnored private var pointerInterpreter = PointerInterpreter()
@@ -241,6 +250,8 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored private var allowsUnverifiedIdentity = false
     /// The app is in the background: nothing is drawn, and nothing dials.
     @ObservationIgnored public private(set) var isInBackground = false
+    /// When the app last left the foreground.
+    @ObservationIgnored private var enteredBackgroundAt: Date?
     /// The app is active (not behind Control Center, the app switcher or the lock screen).
     @ObservationIgnored private var isActive = true
     /// The pane changed while the app was not active; it is looked at again on return.
@@ -263,9 +274,13 @@ public final class SessionModel: Identifiable {
     /// The panel shown before folding like a laptop; it comes back on unfolding, whatever the lower
     /// pane held meanwhile.
     @ObservationIgnored private var inputPanelBeforeDocking: InputPanel?
-    /// What the keyboard control brings back when pressed with nothing showing: the last panel shown
-    /// in this session, or the one chosen in Settings.
-    @ObservationIgnored private var lastShownPanel: InputPanel
+    /// What the keyboard control brings back when pressed with nothing showing: the last panel shown,
+    /// or the one chosen in Settings. Read each time: with several windows, either may have changed
+    /// since this session opened.
+    private var lastShownPanel: InputPanel {
+        let preferences = SessionPreferences(defaults: dependencies.defaults)
+        return preferences.lastInputPanel ?? preferences.defaultInputPanel
+    }
 
     /// The panel on screen, or with nothing showing, the one the keyboard control would bring up:
     /// what that control shows as its glyph. (It only changes together with ``SessionUIState/inputPanel``,
@@ -313,7 +328,6 @@ public final class SessionModel: Identifiable {
         isPictureInPictureEnabled = preferences.isPictureInPictureEnabled
         performancePosition = preferences.performancePosition
         uiState = SessionUIState(preferences: preferences)
-        lastShownPanel = preferences.inputPanel == .hidden ? preferences.defaultInputPanel : preferences.inputPanel
         inputPreferences = preferences
         let gestures = preferences.gestureConfiguration
         touchInterpreter = TouchInterpreter(configuration: gestures)
@@ -676,6 +690,7 @@ public final class SessionModel: Identifiable {
         if computer.display == .fitToDevice, let limits = capabilities.displayConfiguration.value?.limits, limits.maximumVirtualDisplays > 0 {
             sizer = VirtualDisplaySizer(limits: limits)
             sizer?.prefersRetina = computer.prefersRetina
+            sizer?.zoom = inputPreferences.displayZoom
             // Only what was really asked for counts as applied; if the pane was not known in time,
             // or has changed since, this asks now.
             sizer?.markApplied(requestedDisplay)
@@ -810,6 +825,7 @@ public final class SessionModel: Identifiable {
         externalShownDisplay = nil
         session = nil
         samplePerformance(from: nil)
+        resetKeyboardDocument()
         uiState.isPasswordEntryPresented = false
     }
 
@@ -959,6 +975,7 @@ public final class SessionModel: Identifiable {
     }
 
     public func sceneDidEnterBackground() {
+        if !isInBackground { enteredBackgroundAt = dependencies.clock.now }
         isInBackground = true
         samplePerformance(from: nil)
         // Whoever has the device next must pass Face ID again before protected secrets are used.
@@ -985,7 +1002,8 @@ public final class SessionModel: Identifiable {
     }
 
     /// Back from the background. A connection that ended meanwhile is dialled again at once, and
-    /// so is one that turns out not to have survived (within ``foregroundRedialWindow``).
+    /// so is one that turns out not to have survived (within ``foregroundRedialWindow``). After
+    /// ``reconnectLimit`` neither is: the person is asked.
     public func sceneWillEnterForeground() {
         let wasInBackground = isInBackground
         isInBackground = false
@@ -995,6 +1013,10 @@ public final class SessionModel: Identifiable {
             samplePerformance(from: session.capabilities.statistics.value)
         }
         guard wasInBackground else { return }
+        if let since = enteredBackgroundAt, dependencies.clock.now.timeIntervalSince(since) >= Self.reconnectLimit {
+            endAfterLongAbsence()
+            return
+        }
         foregroundRedialUntil = dependencies.clock.uptime + Self.foregroundRedialWindow
         if let attemptsUsed = heldReconnect {
             heldReconnect = nil
@@ -1002,6 +1024,29 @@ public final class SessionModel: Identifiable {
             beginConnecting(reconnectAttempt: attemptsUsed)
         }
     }
+
+    /// The picture stays, with a way to connect again. The session is over even where its connection
+    /// seems to be up: the system suspended the app long ago.
+    private func endAfterLongAbsence() {
+        guard hasConnected, phase == .connected || heldReconnect != nil || connectTask != nil else { return }
+        let session = session
+        releaseAllInput(notifyingRemote: false)
+        connectTask?.cancel()
+        connectTask = nil
+        attempt += 1
+        heldReconnect = nil
+        prompts.cancelPending()
+        if session != nil { tearDownSession() }
+        let ssh = takeTunnel()
+        phase = .ended(.userInitiated)
+        Task {
+            await session?.disconnect()
+            await ssh?.close()
+        }
+    }
+
+    /// How long the app may have been away, in seconds, and still reconnect by itself on return.
+    static let reconnectLimit = 30.0 * 60
 
     /// How long after returning to the foreground a dropped connection is dialled again at once.
     static let foregroundRedialWindow = 3.0
@@ -1135,7 +1180,8 @@ public final class SessionModel: Identifiable {
         setInputMode(uiState.inputMode == .touch ? .trackpad : .touch)
     }
 
-    /// What the keyboard control shows at the bottom of the screen. Kept for the next session.
+    /// What the keyboard control shows at the bottom of the screen. The next session starts with
+    /// nothing there; its keyboard control brings up the panel shown last.
     public func setInputPanel(_ panel: InputPanel) {
         guard panel != uiState.inputPanel else { return }
         // Folded like a laptop the lower pane holds the trackpad or the Mac keyboard, nothing else.
@@ -1147,9 +1193,9 @@ public final class SessionModel: Identifiable {
         }
         cancelGestures()
         uiState.inputPanel = panel
-        if panel != .hidden, !uiState.isDeckDocked { lastShownPanel = panel }
+        let isShown = panel != .hidden && !uiState.isDeckDocked
         if uiState.deckSurface == nil { setDeckOverlap(0) }
-        savePreferences(dockedInputPanel: uiState.isDeckDocked ? panel : nil)
+        savePreferences(shownInputPanel: isShown ? panel : nil, dockedInputPanel: uiState.isDeckDocked ? panel : nil)
     }
 
     /// The keyboard control was pressed: it shows the last panel shown (or the one chosen in
@@ -1182,7 +1228,7 @@ public final class SessionModel: Identifiable {
             inputPanelBeforeDocking = uiState.inputPanel
             // Read at each fold: the choice may have been made in another window since this one opened.
             let chosen = SessionPreferences(defaults: dependencies.defaults).dockedInputPanel
-            uiState.inputPanel = chosen ?? uiState.inputPanel.docked
+            uiState.inputPanel = chosen ?? panelForKeyboardControl.docked
         } else {
             if let before = controlsCollapsedBeforeDocking {
                 controlsCollapsedBeforeDocking = nil
@@ -1274,15 +1320,19 @@ public final class SessionModel: Identifiable {
     }
 
     /// The stage view's geometry, in its own coordinate space.
-    public func stageLayoutChanged(size: CGSize, safeArea: ViewInsets, deviceScale: Double) {
+    ///
+    /// - Parameter cameras: Where a camera covers the view.
+    public func stageLayoutChanged(size: CGSize, safeArea: ViewInsets, cameras: [ViewRect] = [], deviceScale: Double) {
         var viewport = uiState.viewport
         stageSafeArea = safeArea
         viewport.viewSize = ViewSize(width: size.width, height: size.height)
-        // The picture has the whole screen, under the camera and to every edge, in full screen or
-        // not: out of full screen the bars and the home indicator are laid over it (glass, as bars
-        // over content are), so that entering or leaving full screen changes neither the picture
-        // nor the size the remote display is asked to be.
-        viewport.safeAreaInsets = .zero
+        // The picture has the whole screen, to every edge, in full screen or not: out of full screen
+        // the bars and the home indicator are laid over it (glass, as bars over content are), so that
+        // entering or leaving full screen changes neither the picture nor the size the remote display
+        // is asked to be. A camera covers it for good, and is left out of it if Settings says so.
+        // Read each time: Settings opens in the library, with the session still there behind it.
+        let avoidsCamera = SessionPreferences(defaults: dependencies.defaults).avoidsCamera
+        viewport.safeAreaInsets = avoidsCamera ? .clearing(cameras, in: viewport.viewSize) : .zero
         viewport.deviceScale = deviceScale
         if viewport != uiState.viewport {
             uiState.viewport = viewport
@@ -1323,7 +1373,6 @@ public final class SessionModel: Identifiable {
                 viewSize: CGSize(width: viewport.viewSize.width, height: viewport.viewSize.height),
                 deviceScale: viewport.deviceScale,
                 contentFrame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
-                remoteScale: display?.scale ?? 1,
                 desktopOrigin: PixelPoint(x: Double(display?.frameInDesktop.x ?? 0), y: Double(display?.frameInDesktop.y ?? 0))
             )
         )
@@ -1344,14 +1393,16 @@ public final class SessionModel: Identifiable {
     }
 
     private func virtualDisplayProposal() -> VirtualDisplaySizer.Proposal? {
-        VirtualDisplaySizer.proposal(forPane: stagePane, deviceScale: stagePaneScale, limits: displayLimits, prefersRetina: computer.prefersRetina)
+        VirtualDisplaySizer.proposal(forPane: stagePane, deviceScale: stagePaneScale, limits: displayLimits, prefersRetina: computer.prefersRetina, zoom: inputPreferences.displayZoom)
     }
 
     private var displayLimits: DisplayConfigurationLimits {
         session?.capabilities.displayConfiguration.value?.limits
             ?? DisplayConfigurationLimits(
                 maximumVirtualDisplays: 1,
-                minimumPointSize: PixelSize(width: 800, height: 600),
+                // What a Mac takes, or it would be asked for another display once it has said so.
+                minimumPointSize: PixelSize(width: 200, height: 200),
+                minimumHiDPIPointSize: PixelSize(width: 800, height: 600),
                 maximumPixelSize: PixelSize(width: 3840, height: 2160),
                 canSelectPhysicalDisplays: false
             )
@@ -1367,7 +1418,7 @@ public final class SessionModel: Identifiable {
     /// shown; otherwise like the first, one display switch away on this device.
     private func secondaryDisplayRequest(matching first: VirtualDisplayRequest) -> VirtualDisplayRequest {
         if let screen = externalScreen,
-           let proposal = VirtualDisplaySizer.proposal(forPane: screen.size, deviceScale: screen.scale, limits: displayLimits, prefersRetina: computer.prefersRetina) {
+           let proposal = VirtualDisplaySizer.proposal(forPane: screen.size, deviceScale: screen.scale, limits: displayLimits, prefersRetina: computer.prefersRetina, zoom: inputPreferences.displayZoom) {
             return proposal.request
         }
         return first
@@ -1654,7 +1705,6 @@ public final class SessionModel: Identifiable {
                 viewSize: CGSize(width: screen.size.width, height: screen.size.height),
                 deviceScale: screen.scale,
                 contentFrame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height),
-                remoteScale: display.scale,
                 desktopOrigin: PixelPoint(x: Double(display.frameInDesktop.x), y: Double(display.frameInDesktop.y))
             )
         )
@@ -1936,15 +1986,68 @@ public final class SessionModel: Identifiable {
 
     // MARK: Keyboard input
 
+    /// What the system keyboard is editing. It starts over with any other input: a click or an arrow
+    /// key moves the remote insertion point away from what was typed.
+    @ObservationIgnored public private(set) var keyboardDocument = KeyboardDocument()
+    /// Called when ``keyboardDocument`` started over by itself: the keyboard has to be told.
+    @ObservationIgnored public var onKeyboardDocumentReset: (() -> Void)?
+    @ObservationIgnored private var isEditingWithKeyboard = false
+    @ObservationIgnored private var deletionTask: Task<Void, Never>?
+    /// How long a deletion waits for the text to come back. When dictation ended on an iPhone Duo it
+    /// did within 25 ms.
+    private static let refillDelay: Duration = .milliseconds(200)
+
+    /// The system keyboard changes its document, and with it the remote computer's text.
+    public func editWithKeyboard(_ change: (inout KeyboardDocument) -> KeyboardDocument.Edit) {
+        guard acceptsInput else { return }
+        // With a modifier latched the keys are a shortcut, and nothing is typed.
+        let isShortcut = !uiState.modifiers.activeModifiers.isSubset(of: .shift)
+        send(change(&keyboardDocument))
+        if isShortcut {
+            // An input method would go on composing with a letter that is a shortcut's key.
+            send(keyboardDocument.unmarkText())
+            resetKeyboardDocument()
+        }
+        deletionTask?.cancel()
+        guard keyboardDocument.isDeletionWaiting else { return }
+        deletionTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.refillDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.send(self.keyboardDocument.takeEdit())
+        }
+    }
+
+    private func send(_ edit: KeyboardDocument.Edit) {
+        isEditingWithKeyboard = true
+        for _ in 0..<edit.deletions { deleteBackward() }
+        insertText(edit.insertion)
+        isEditingWithKeyboard = false
+    }
+
+    private func resetKeyboardDocument() {
+        guard keyboardDocument != KeyboardDocument() else { return }
+        keyboardDocument = KeyboardDocument()
+        onKeyboardDocumentReset?()
+    }
+
+    /// Other input is about to go out: what was being composed goes first, to where it was typed.
+    private func settleKeyboardDocument() {
+        let composed = keyboardDocument.unmarkText().insertion
+        resetKeyboardDocument()
+        if !composed.isEmpty { deliver(.text(composed)) }
+    }
+
     /// Text from the software keyboard, an input method or dictation.
     public func insertText(_ text: String) {
         guard acceptsInput, !text.isEmpty else { return }
+        sendWaitingBarKeys()
         send(translator.events(forInsertedText: text, modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
 
     public func deleteBackward() {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(translator.eventsForDeleteBackward(modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
@@ -1952,6 +2055,7 @@ public final class SessionModel: Identifiable {
     /// One press of a non-character key (Escape, Tab, arrows), with the latched modifiers.
     public func pressKey(_ key: KeyCode) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(translator.stroke(key, modifiers: uiState.modifiers.activeModifiers))
         consumeOneShotModifiers()
     }
@@ -1960,6 +2064,7 @@ public final class SessionModel: Identifiable {
     /// live modifier state miss a chord sent in one burst.
     public func perform(_ shortcut: Shortcut) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
         send(shortcut.pressEvents)
         let token = attempt
         Task { [weak self] in
@@ -1980,10 +2085,97 @@ public final class SessionModel: Identifiable {
         source: KeyboardState.Source = .onScreen
     ) {
         guard acceptsInput else { return }
+        sendWaitingBarKeys()
+        press(key, characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, source: source)
+    }
+
+    private func press(_ key: KeyCode, characters: String? = nil, charactersIgnoringModifiers: String? = nil, source: KeyboardState.Source = .onScreen) {
         keyboard.latchedModifiers = uiState.modifiers.activeModifiers
         let events = keyboard.keyDown(key, characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, source: source)
         send(events)
         if !events.isEmpty, KeyboardState.repeats(key) { startRepeating(key, source: source) }
+    }
+
+    // MARK: The bar above the system keyboard
+
+    /// A finger landed on a key of the bar. Returns the name to report the rest of its touch by.
+    public func barKeyTouched(_ key: KeyCode) -> Int {
+        nextBarTouch += 1
+        let id = nextBarTouch
+        guard acceptsInput else { return id }
+        barTouches.began(id, on: key)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.keyHoldDelay)
+            guard let self, let key = self.barTouches.held(id) else { return }
+            self.sendWaitingBarKeys(before: id)
+            self.press(key)
+        }
+        return id
+    }
+
+    /// The finger moved: it is not holding its key.
+    public func barTouchMoved(_ id: Int) {
+        barTouches.moved(id)
+    }
+
+    /// The finger left its key.
+    public func barTouchEnded(_ id: Int, _ end: BarTouchEnd) {
+        if end == .lifted(isInside: true) { sendWaitingBarKeys(before: id) }
+        switch barTouches.ended(id, end) {
+        case .tap(let key): tapBarKey(key)
+        case .release(let key): keyUp(key)
+        case .nothing: break
+        }
+    }
+
+    /// One press of a key of the bar.
+    public func tapBarKey(_ key: KeyCode) {
+        guard acceptsInput else { return }
+        finishBarTap()
+        press(key)
+        // Down for a moment, as under a finger: apps that read the live state of the modifiers miss a
+        // chord sent in one burst.
+        tappedBarKey = (key, Task { [weak self] in
+            try? await Task.sleep(for: Shortcut.holdDuration)
+            guard !Task.isCancelled else { return }
+            self?.finishBarTap()
+        })
+    }
+
+    /// Lets go of the key tapped last, with the modifiers it used up, before anything else goes out.
+    private func finishBarTap() {
+        guard let tapped = tappedBarKey else { return }
+        tappedBarKey = nil
+        tapped.release.cancel()
+        keyUp(tapped.key)
+    }
+
+    /// Another key or text is about to go out: the keys that fingers on the bar were on before it
+    /// go down first.
+    private func sendWaitingBarKeys(before id: Int? = nil) {
+        finishBarTap()
+        for key in barTouches.waiting(before: id) { press(key) }
+    }
+
+    /// A finger landed on a modifier of the bar, which latches at once: whatever is done with another
+    /// finger, a mouse or a hardware keyboard gets it.
+    /// - Returns: What takes it back, should the finger turn out to scroll the bar. It does nothing
+    ///   once the modifier has been used.
+    public func barModifierTouched(_ modifier: ModifierLatch.Modifier, side: ModifierLatch.Side = .left) -> () -> Void {
+        sendWaitingBarKeys()
+        let generation = barTouchGeneration
+        let before = uiState.modifiers.state(of: modifier, side: side)
+        tapModifier(modifier, side: side)
+        let after = uiState.modifiers.state(of: modifier, side: side)
+        return { [weak self] in
+            guard let self, self.acceptsInput, self.barTouchGeneration == generation, after != before,
+                  self.uiState.modifiers.state(of: modifier, side: side) == after
+            else { return }
+            var latch = self.uiState.modifiers
+            let events = latch.setState(before, for: modifier, side: side)
+            self.uiState.modifiers = latch
+            self.send(events.map(InputEvent.key))
+        }
     }
 
     /// Repeats the key most recently pressed while it stays down, as macOS does.
@@ -2039,6 +2231,7 @@ public final class SessionModel: Identifiable {
     /// left out of ``inputTally``'s text.
     public func typePassword(_ password: String) {
         guard acceptsInput, !password.isEmpty else { return }
+        sendWaitingBarKeys()
         // A modifier still down on the remote machine would make shortcuts of the characters.
         if !uiState.modifiers.isEmpty || hasHeldKeys { releaseAllInput() }
         for event in translator.events(forInsertedText: password, modifiers: []) { deliver(event, isSecret: true) }
@@ -2056,7 +2249,8 @@ public final class SessionModel: Identifiable {
     public var hasLoginPassword: Bool { acceptsInput && !isOnFallbackRung && prompts.hasLoginPassword }
 
     /// Types the computer's own password at the remote machine: the one sent when signing in, else
-    /// the saved one. The device owner is asked first if the password requires them.
+    /// the saved one. The device owner is asked first if the password requires them. Return follows
+    /// it if Settings says so.
     public func pasteLoginPassword() {
         guard hasLoginPassword else { return }
         let token = attempt
@@ -2064,6 +2258,8 @@ public final class SessionModel: Identifiable {
             guard let password = await self?.prompts.loginPassword() else { return }
             guard let self, self.attempt == token else { return }
             self.typePassword(password)
+            // As it is now: Settings can be open in a window beside this session.
+            if SessionPreferences(defaults: self.dependencies.defaults).pressesReturnAfterLoginPassword { self.pressKey(.returnOrEnter) }
         }
     }
 
@@ -2091,6 +2287,7 @@ public final class SessionModel: Identifiable {
     /// (typing straight after ⌘V, letting go of ⌘) is held and follows the paste's keys, so the remote
     /// machine sees everything in the order it was done.
     private func bringClipboardOver(_ text: String) {
+        settleKeyboardDocument()
         // The keys are settled now, while ⌘ is (or is not) held, not when the clipboard has arrived.
         let keys = pasteKeys()
         pastesInFlight += 1
@@ -2116,6 +2313,7 @@ public final class SessionModel: Identifiable {
     /// ⌘V for the remote machine. If ⌘ is already down there (held on a hardware keyboard, or
     /// latched on screen) only V is pressed, so ⌘ is not let go of under the user's finger.
     private func pasteKeys() -> (events: [InputEvent], usesOneShots: Bool) {
+        sendWaitingBarKeys()
         keyboard.latchedModifiers = uiState.modifiers.activeModifiers
         let held = keyboard.modifiers
         if held.hasCommand {
@@ -2150,6 +2348,7 @@ public final class SessionModel: Identifiable {
     }
 
     private func deliver(_ event: InputEvent, isSecret: Bool = false) {
+        if !isEditingWithKeyboard, event.mayMoveInsertionPoint { settleKeyboardDocument() }
         switch event {
         case .pointer(let pointer):
             // While a drag of this device's files is over the picture, its place is the pointer's
@@ -2208,6 +2407,10 @@ public final class SessionModel: Identifiable {
         fileDrags.inputWillBeReleased(everything: notifyingRemote)
         cancelGestures()
         interact(relative: false) { pointerInterpreter.cancel(context: &$0) }
+        barTouches = BarKeyTouches()
+        barTouchGeneration += 1
+        tappedBarKey?.release.cancel()
+        tappedBarKey = nil
         let keyUps = keyboard.releaseAll()
         if notifyingRemote { send(keyUps) }
         if !uiState.modifiers.isEmpty {
@@ -2271,13 +2474,16 @@ public final class SessionModel: Identifiable {
         }
     }
 
-    /// - Parameter dockedInputPanel: A choice for the lower pane folded like a laptop made just now.
-    ///   Without one the stored choice is left as it is.
-    private func savePreferences(dockedInputPanel: InputPanel? = nil) {
+    /// - Parameters:
+    ///   - shownInputPanel: The panel brought up just now.
+    ///   - dockedInputPanel: A choice for the lower pane folded like a laptop made just now.
+    ///   Without them the stored choices are left as they are.
+    private func savePreferences(shownInputPanel: InputPanel? = nil, dockedInputPanel: InputPanel? = nil) {
         // Start from what is stored, so settings changed elsewhere while this session was open are kept.
         var preferences = SessionPreferences(defaults: dependencies.defaults)
         preferences.inputMode = inputModeBeforeExternal ?? uiState.inputMode
-        preferences.inputPanel = inputPanelBeforeDocking ?? uiState.inputPanel
+        // Written only by the session that chose it, so that another left open does not undo it.
+        if let shownInputPanel { preferences.lastInputPanel = shownInputPanel }
         if let dockedInputPanel { preferences.dockedInputPanel = dockedInputPanel }
         preferences.isFullScreen = uiState.isFullScreen
         // Docking folds the strip away by itself; what is kept is what the user chose.
@@ -2357,6 +2563,19 @@ extension SessionModel: FileDragHost {
 
     func showFileDragNotice(_ banner: SessionBanner) {
         show(banner)
+    }
+}
+
+extension InputEvent {
+    /// Whether the remote computer may type somewhere else after this: anything but a pointer that
+    /// moves with no button down, and scrolling.
+    fileprivate var mayMoveInsertionPoint: Bool {
+        switch self {
+        case .pointer(let pointer): !pointer.buttons.isEmpty
+        // Keys are let go of when the app is left for a moment, as when dictation starts.
+        case .scroll, .gesture, .releaseAll: false
+        case .key, .text, .touch: true
+        }
     }
 }
 

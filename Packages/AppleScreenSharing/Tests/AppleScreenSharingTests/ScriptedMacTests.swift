@@ -809,7 +809,7 @@ private func expected(width: Int, height: Int, generation: (Int, Int) -> Int = {
     @Test func inputIsHeldUntilTheMacWillTakeItThenArrivesInOrder() async throws {
         let transport = ScriptedMacTransport()
         var backend = AppleScreenSharingBackend()
-        backend.sessionTiming.pointerNudgeDelay = nil
+        backend.sessionTiming.pointerNudgeDelays = []
         let session = try await backend.connect(request(transport))
         let mac = transport.latest
         let display = try #require(session.layout.displays.first)

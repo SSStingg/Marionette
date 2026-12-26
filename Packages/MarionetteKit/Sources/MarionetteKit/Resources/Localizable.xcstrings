@@ -609,6 +609,22 @@
         }
       }
     },
+    "Default" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
+          }
+        }
+      }
+    },
     "Demo Mac" : {
       "localizations" : {
         "en" : {
@@ -913,6 +929,22 @@
         }
       }
     },
+    "Larger Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Larger Text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更大文字"
+          }
+        }
+      }
+    },
     "Launchpad" : {
       "localizations" : {
         "en" : {
@@ -1085,6 +1117,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "调度中心"
+          }
+        }
+      }
+    },
+    "More Space" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Space"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多空间"
           }
         }
       }

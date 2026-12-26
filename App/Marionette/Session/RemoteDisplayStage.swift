@@ -8,19 +8,21 @@ import MarionetteKit
 
 /// The remote display: the Metal surface, the view that captures input over it, and status.
 ///
-/// The display is content, so it runs edge to edge under the bars. The safe area is not used for
-/// layout here; it is handed to the viewport model, which letterboxes a fitted desktop inside it so
-/// that the remote menu bar and Dock never sit under a bar.
+/// The display is content, so it runs edge to edge under the bars, and under the camera unless
+/// Settings says to avoid it.
 struct RemoteDisplayStage: View {
     let session: SessionModel
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.launchOptions) private var launchOptions
     @Environment(\.foldContext) private var fold
+    @State private var cameras: [ViewRect]?
 
     private struct Metrics: Equatable {
         var size: CGSize
         var insets: ViewInsets
+        /// Where a camera covers the stage; `nil` until that is known.
+        var cameras: [ViewRect]?
         var scale: CGFloat
     }
 
@@ -47,9 +49,11 @@ struct RemoteDisplayStage: View {
                     height: proxy.size.height + insets.top + insets.bottom
                 ),
                 insets: ViewInsets(insets, layoutDirection: layoutDirection),
+                cameras: cameras,
                 scale: displayScale
             )
             ZStack {
+                CameraReader { cameras = $0 }
                 ScreenHDRReader { session.windowScreenChanged(showsHDR: $0 || launchOptions.isHDRScreenOverride, screen: $1) }
                 if session.externalDisplayMode == .externalOnly {
                     ExternalOnlyTrackpad(session: session)
@@ -104,7 +108,9 @@ struct RemoteDisplayStage: View {
                 .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
             }
             .onChange(of: metrics, initial: true) { _, new in
-                session.stageLayoutChanged(size: new.size, safeArea: new.insets, deviceScale: new.scale)
+                // Without it, a zoomed picture at the camera's edge would move under the camera.
+                guard let cameras = new.cameras else { return }
+                session.stageLayoutChanged(size: new.size, safeArea: new.insets, cameras: cameras, deviceScale: new.scale)
             }
         }
         // The keyboard must not resize the stage; the viewport model slides the desktop instead.
@@ -237,6 +243,12 @@ struct StagePaneProbe: ViewModifier {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.launchOptions) private var launchOptions
+    @State private var cameras: [ViewRect]?
+
+    private struct Pane: Equatable {
+        var size: CGSize
+        var cameras: [ViewRect]?
+    }
 
     func body(content: Content) -> some View {
         content.background {
@@ -248,11 +260,14 @@ struct StagePaneProbe: ViewModifier {
                     height: proxy.size.height + insets.top + insets.bottom
                 )
                 Color.clear
-                    .onChange(of: size, initial: true) { _, new in
-                        session.stageLayoutChanged(size: new, safeArea: ViewInsets(insets, layoutDirection: layoutDirection), deviceScale: displayScale)
+                    .onChange(of: Pane(size: size, cameras: cameras), initial: true) { _, new in
+                        // A moment later: a display asked for before they are known could have the wrong size.
+                        guard let cameras = new.cameras else { return }
+                        session.stageLayoutChanged(size: new.size, safeArea: ViewInsets(insets, layoutDirection: layoutDirection), cameras: cameras, deviceScale: displayScale)
                     }
             }
             .ignoresSafeArea(.keyboard)
+            CameraReader { cameras = $0 }.ignoresSafeArea()
         }
     }
 }
@@ -291,8 +306,9 @@ private struct StageStatus: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Disconnect") { session.disconnect() }
+                Button("Cancel", role: .cancel) { session.disconnect() }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cancel-reconnect")
             }
         case .ended(let reason):
             dimmed {

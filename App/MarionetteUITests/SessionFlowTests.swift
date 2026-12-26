@@ -294,8 +294,8 @@ final class SessionFlowTests: XCTestCase {
         let back = NSPredicate(format: "exists == true AND isHittable == true")
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: back, object: handle)], timeout: 5), .completed, "a touch should bring the handle back")
 
-        // Leave with the strip folded, in full screen, on the Mac keyboard: the next session
-        // starts the same way.
+        // Leave in full screen, with the Mac keyboard up: the next session is in full screen with
+        // nothing at the bottom, and the keyboard control brings the Mac keyboard up.
         handle.tap()
         app.buttons["more-menu"].waitToExist().tap()
         app.buttons["Disconnect"].waitToExist().tap()
@@ -303,8 +303,10 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-Studio Mac"].waitToExist().tap()
         app.remoteDisplay.waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
-        app.element("mac-keyboard").waitToExist()
         XCTAssertFalse(app.buttons["enter-full-screen"].exists, "still in full screen")
+        XCTAssertFalse(app.element("mac-keyboard").exists)
+        app.buttons["input-panel"].waitToExist().tap()
+        app.element("mac-keyboard").waitToExist()
         app.buttons["exit-full-screen"].waitToExist()
         app.exitFullScreen()
         app.buttons["close-session"].waitToExist()
@@ -324,6 +326,61 @@ final class SessionFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add"].isEnabled)
         app.buttons["Add"].tap()
         app.buttons["computer-studio-mac.local"].waitToExist()
+    }
+
+    /// The first time the folded strip's handle fades, a tip says how to get it back; a tap on the
+    /// display does so, and the tip is not shown again.
+    @MainActor
+    func testATipSaysHowToBringBackTheHiddenControls() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.buttons["collapse-controls"].waitToExist().tap()
+        let tip = app.staticTexts["Controls Are Hidden"].waitToExist()
+        app.remoteDisplay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        let handle = app.buttons["expand-controls"].waitToExist(5)
+        XCTAssertFalse(tip.exists)
+        XCTAssertTrue(handle.waitForNonExistence(timeout: 12))
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+    }
+
+    /// The keyboard repeats a held Delete only while it sees text before the insertion point.
+    @MainActor
+    func testHoldingDeleteOnTheSystemKeyboardRepeats() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.showInputPanel("System Keyboard")
+        let delete = app.keyboards.keys["delete"].firstMatch.waitToExist()
+        // iPadOS's own row over a text view's keyboard has nothing to act on.
+        XCTAssertFalse(app.buttons["assistantUndo"].exists)
+        delete.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2)
+        XCTAssertGreaterThan(app.keyPresses, 5)
+        // The keyboard would otherwise make a full stop of two spaces after a word.
+        for key in ["h", "i", "space", "space"] { app.keyboards.keys[key].tap() }
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "typed “hi  ”"))
+    }
+
+    /// A key on the bar acts when the finger lifts from it, not when it lands to scroll the bar.
+    @MainActor
+    func testScrollingTheKeyBarTypesNothing() {
+        let app = XCUIApplication.marionette(scenario: "hp", autoConnect: true)
+        app.remoteDisplay.waitToExist(30)
+        app.showInputPanel("System Keyboard")
+        func swipe(from key: String, by distance: CGFloat, resting: TimeInterval, velocity: XCUIGestureVelocity) {
+            let start = app.buttons[key].waitToExist().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: resting, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: velocity, thenHoldForDuration: 0)
+        }
+        // A modifier is not left on, by a swipe that starts at once or by one from a resting finger.
+        swipe(from: "modifier-command", by: -80, resting: 0.05, velocity: .fast)
+        swipe(from: "modifier-command", by: 80, resting: 0.2, velocity: .slow)
+        XCTAssertEqual(app.buttons["modifier-command"].value as? String, "Off")
+        let sent = app.keyPresses
+        swipe(from: "key-Escape", by: -120, resting: 0.05, velocity: .fast)
+        swipe(from: "key-Tab", by: 120, resting: 0.2, velocity: .slow)
+        XCTAssertEqual(app.keyPresses, sent)
+        app.buttons["key-Escape"].tap()
+        XCTAssertEqual(app.keyPresses, sent + 1)
+        app.buttons["key-Down Arrow"].press(forDuration: 1.5)
+        XCTAssertGreaterThan(app.keyPresses, sent + 5, "a held arrow repeats")
     }
 
     @MainActor
@@ -413,7 +470,10 @@ final class SessionFlowTests: XCTestCase {
         openLibraryMenuItem(app, "Settings")
         let natural = app.switches["natural-scrolling"].waitToExist()
         XCTAssertEqual(natural.value as? String, "1", "natural scrolling is on by default")
-        app.buttons["Automatically"].waitToExist().tap()
+        // Below the fold of the iPad's sheet.
+        let automatically = app.buttons["Automatically"]
+        for _ in 0..<4 where !automatically.isHittable { app.swipeUp() }
+        automatically.waitToExist().tap()
         app.buttons["When You Paste"].waitToExist().tap()
         XCTAssertFalse(app.buttons["SSH Keys"].exists, "SSH keys have their own page")
     }
@@ -714,6 +774,8 @@ final class SessionFlowTests: XCTestCase {
         app.remoteDisplay.waitToExist()
         XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
         // Docked, the strip folds itself away, and nothing at the bottom becomes the Mac keyboard.
+        // Its handle fades 4 s after that, about when the app is first looked at; a touch keeps it.
+        app.remoteDisplay.tap()
         app.buttons["expand-controls"].waitToExist()
         XCTAssertFalse(app.buttons["collapse-controls"].exists)
         app.element("mac-keyboard").waitToExist()
