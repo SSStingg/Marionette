@@ -257,6 +257,7 @@ public final class SessionModel: Identifiable {
     @ObservationIgnored private var handleFadeTask: Task<Void, Never>?
     @ObservationIgnored private var keyboardOverlap = 0.0
     @ObservationIgnored private var deckOverlap = 0.0
+    @ObservationIgnored private var isDeckBesideToolbar = false
     /// Plays haptics for gesture milestones; set by the platform layer.
     @ObservationIgnored public var onFeedback: ((InteractionEffect.Feedback) -> Void)?
     /// Called once, when the session connects for the first time; not when it reconnects.
@@ -370,6 +371,11 @@ public final class SessionModel: Identifiable {
     public var shownDeckSurface: DeckSurface? {
         phase == .connected ? uiState.deckSurface : nil
     }
+
+    /// How far what is at the bottom reaches up below the toolbar. While a keyboard is asked for and not
+    /// there it is as it was: the keyboard is on its way, or the system has it away for an open menu, which
+    /// would change with the tools that the bar had room for.
+    public private(set) var toolbarObstruction = 0.0
 
     // MARK: Connection life cycle
 
@@ -1178,6 +1184,9 @@ public final class SessionModel: Identifiable {
     /// A finger touched the screen: the handle of a folded toolbar shows itself again.
     public func screenTouched() {
         if !uiState.showsToolbar { showControlsHandle() }
+        // No touch gets here while a menu is open. The keyboard is away for good, as after its own key for
+        // that on an iPad.
+        if uiState.bottomObstruction == 0, toolbarObstruction > 0 { toolbarObstruction = 0 }
     }
 
     private func showControlsHandle() {
@@ -1270,15 +1279,20 @@ public final class SessionModel: Identifiable {
         updateObstruction()
     }
 
-    /// How far the opened input deck reaches up into the stage view (zero when docked beside it).
-    public func setDeckOverlap(_ height: Double) {
+    /// How far the opened input deck reaches up into the stage view (zero when docked beside it), and
+    /// whether that is beside the toolbar, not below it.
+    public func setDeckOverlap(_ height: Double, isBesideToolbar: Bool = false) {
         deckOverlap = max(0, height)
+        isDeckBesideToolbar = isBesideToolbar
         updateObstruction()
     }
 
     private func updateObstruction() {
         let insets = ViewInsets(bottom: max(keyboardOverlap, deckOverlap))
         if insets.bottom != uiState.bottomObstruction { uiState.bottomObstruction = insets.bottom }
+        let belowToolbar = max(keyboardOverlap, isDeckBesideToolbar ? 0 : deckOverlap)
+        let expectsKeyboard = phase == .connected && (uiState.isKeyboardRequested || uiState.isPasswordEntryPresented)
+        if belowToolbar != toolbarObstruction, belowToolbar > 0 || !expectsKeyboard { toolbarObstruction = belowToolbar }
         guard insets != uiState.viewport.obstructionInsets else { return }
         uiState.viewport.obstructionInsets = insets
         if acceptsInput, uiState.inputMode == .trackpad || insets.bottom > 0 {

@@ -51,29 +51,6 @@ extension EnvironmentValues {
     @Entry var foldContext = FoldContext()
 }
 
-/// Tells its content which side the system stands its bars up along, when it does: on the outer
-/// display of a closed iPhone Duo the title bar becomes a column on the trailing side. `nil`
-/// everywhere bars are horizontal, and on systems without the notion.
-struct VerticalBarEdgeReader<Content: View>: View {
-    @ViewBuilder var content: (HorizontalEdge?) -> Content
-
-    var body: some View {
-        if #available(iOS 27.1, *) {
-            Reader(content: content)
-        } else {
-            content(nil)
-        }
-    }
-
-    @available(iOS 27.1, *)
-    private struct Reader<Inner: View>: View {
-        @Environment(\.toolbarVerticalEdge) private var edge
-        @ViewBuilder var content: (HorizontalEdge?) -> Inner
-
-        var body: some View { content(edge) }
-    }
-}
-
 /// Says whether the device is one that folds, however it is folded now.
 struct FoldableReader: View {
     let action: (Bool) -> Void

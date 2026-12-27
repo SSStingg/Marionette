@@ -11,70 +11,32 @@ import MarionetteKit
 ///
 /// Two presentations: with system chrome (title, clock, home indicator), the default; and full
 /// screen, where the remote display has the whole screen and system gestures must be made twice. In
-/// both, the session's controls are in the navigation bar (``SessionToolbar``); in full screen it can
-/// be folded away.
+/// both, the session's controls are in its toolbar (``SessionToolbar``).
 struct SessionScreen: View {
     let session: SessionModel
     @Environment(\.launchOptions) private var launchOptions
     @State private var haptics = GestureHaptics()
     @State private var window = CGSize.zero
-    /// The side the system stands the bar up along, if it does (iPhone Duo).
-    @State private var barEdge: HorizontalEdge?
-    @State private var toolbarPlace = ToolbarPlace()
-    /// The layout that ``toolbarPlace`` is of.
-    @State private var placedLayout: ToolbarLayout?
-    @State private var stage: BarStage
-    /// The way the app's own bar goes at the moment.
-    @State private var flow = ToolbarFlow.row
-    @State private var isRolledUp = false
-    @State private var isFolded: Bool
-    /// The bar's buttons out of full screen, to go back to.
-    @State private var systemPlace: (layout: ToolbarLayout, place: ToolbarPlace)?
-    @State private var canFold = false
+    /// Where the system would have the toolbar.
+    @State private var ruler: ToolbarRuler?
+    /// The device is one that folds. Once seen that stays so: what tells of it comes and goes with the
+    /// bars and the clock, and the toolbar must not turn for that.
+    @State private var isFoldable = false
+    /// The clock follows ``ownsTheScreen`` by an animation of its own, or it would come and go at once.
+    @State private var hidesClock = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    /// Which bar is on screen: the system's out of full screen, the app's own in it.
-    private enum BarStage {
-        case system
-        case own
-        /// Both, for the moment the system's takes to come back.
-        case handover
-    }
-
-    init(session: SessionModel) {
-        self.session = session
-        _stage = State(initialValue: session.uiState.showsFullScreen ? .own : .system)
-        _isFolded = State(initialValue: !session.uiState.showsToolbar)
-    }
-
-    private var toolbarLayout: ToolbarLayout {
-        ToolbarLayout(window: window, barEdge: barEdge, isFullScreen: session.uiState.showsFullScreen)
-    }
-
-    private var systemFlow: ToolbarFlow { barEdge == nil ? .row : .column }
-
-    /// In full screen the bar goes down the side where the screen is narrow, and always on an iPhone
-    /// Duo, so that it is the same bar open and closed.
-    private var fullScreenFlow: ToolbarFlow {
+    /// In full screen the toolbar goes down the side where the screen is narrow, and always on an iPhone
+    /// Duo, so that it is the same open and closed. Out of it, it goes the way the system's would.
+    private func flow(_ ruler: ToolbarRuler) -> ToolbarLayout.Flow {
         let isNarrow = horizontalSizeClass == .compact && verticalSizeClass != .compact
-        return barEdge != nil || canFold || isNarrow ? .column : .row
+        return session.uiState.showsFullScreen && (isFoldable || isNarrow) ? .column : ruler.flow
     }
 
-    private var showsOwnBar: Bool { showsRemoteDisplay && (hidesTitle || stage != .system) }
-
-    /// What the bar in full screen takes from the window's edges, for what is laid out beside it. Nil
-    /// for the moment until its place is known.
-    private var barInsets: EdgeInsets? {
-        guard hidesTitle else { return EdgeInsets() }
-        guard let button = toolbarPlace.clearOfCorners.button else { return nil }
-        let half = BarGlyph.size / 2
-        if fullScreenFlow == .row { return EdgeInsets(top: button.midY + half, leading: 0, bottom: 0, trailing: 0) }
-        return button.midX < window.width / 2
-            ? EdgeInsets(top: 0, leading: button.midX + half, bottom: 0, trailing: 0)
-            : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: window.width - button.midX + half)
-    }
+    /// Where the toolbar is, for what is laid out beside it. Nil for the moment until that is read.
+    private var bar: ToolbarLayout? { ruler.map { ToolbarLayout(window: window, ruler: $0, flow: flow($0)) } }
 
     private var showsRemoteDisplay: Bool { session.phase.showsRemoteDisplay }
 
@@ -85,11 +47,6 @@ struct SessionScreen: View {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         return scene?.screen.traitCollection.userInterfaceStyle == .dark ? .dark : .light
     }
-    /// No title: the user's full screen, or a window smaller than the screen (iPad), where a
-    /// session is always shown this way.
-    private var hidesTitle: Bool { showsRemoteDisplay && session.uiState.showsFullScreen }
-    private var title: String { hidesTitle ? "" : session.title }
-    private var subtitle: String { hidesTitle ? "" : session.statusLine }
     /// The user's full screen with the whole screen to itself: only then are the system's own
     /// overlays and gestures held back. A window has no clock or home indicator to hide, and its
     /// edges are not the screen's.
@@ -98,50 +55,25 @@ struct SessionScreen: View {
     var body: some View {
         NavigationStack {
             content
-                .background {
-                    VerticalBarEdgeReader { edge in
-                        Color.clear.onChange(of: edge, initial: true) { barEdge = edge }
-                    }
-                    FoldableReader { canFold = $0 || launchOptions.foldOverride != nil }
-                }
                 .onGeometryChange(for: CGSize.self) {
                     let insets = $0.safeAreaInsets
                     return CGSize(width: $0.size.width + insets.leading + insets.trailing, height: $0.size.height + insets.top + insets.bottom)
                 } action: { window = $0 }
-                .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { if !showsOwnBar { toolbarPlace.topInset = $0 } }
-                .background { BarButtonReader {
-                    if !showsOwnBar { (toolbarPlace.button, toolbarPlace.leave, toolbarPlace.paste) = ($0, $1, $2) }
-                } settled: {
-                    if !showsOwnBar { placedLayout = toolbarLayout }
-                } }
-                .navigationTitle(title)
-                .navigationSubtitle(subtitle)
+                .navigationTitle(session.title)
+                .navigationSubtitle(session.statusLine)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { SessionToolbar(session: session, width: window.width, barEdge: barEdge, isFolded: isFolded) }
-                .toolbarVisibility(showsRemoteDisplay && (hidesTitle || stage == .own) ? .hidden : .automatic, for: .navigationBar)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { leaveButton } }
+                // Over the remote display the toolbar is the app's own.
+                .toolbarVisibility(showsRemoteDisplay ? .hidden : .automatic, for: .navigationBar)
                 // The remote display's letterbox is black in either appearance; bars must read on it.
                 .toolbarColorScheme(showsRemoteDisplay ? .dark : nil, for: .navigationBar)
         }
-        .overlay {
-            if showsRemoteDisplay, !showsOwnBar, !isFolded, session.uiState.toolbarTools.contains(.paste), let paste = toolbarPlace.paste {
-                PasteOptionsTipView(button: paste, barEdge: barEdge).ignoresSafeArea()
-            }
+        .background {
+            FoldableReader { if $0 || launchOptions.foldOverride != nil { isFoldable = true } }
+            ToolbarRulerReader(isFoldable: isFoldable, showsClock: !ownsTheScreen) { ruler = $0 }.ignoresSafeArea()
         }
         .overlay {
-            if hidesTitle, placedLayout != toolbarLayout {
-                let layout = toolbarLayout
-                // Until it has settled the place is of no layout: the window may go back to the last one.
-                let place = Binding { toolbarPlace } set: { (toolbarPlace, placedLayout) = ($0, nil) }
-                ToolbarMeasure(session: session, width: window.width, barEdge: barEdge, place: place) { placedLayout = layout }
-            }
-            if showsOwnBar {
-                FullScreenToolbar(session: session, flow: stage == .system ? systemFlow : flow, isRolledUp: isRolledUp, systemFlow: systemFlow, place: toolbarPlace.clearOfCorners)
-                    .ignoresSafeArea()
-            }
-        }
-        .task(id: [showsRemoteDisplay, hidesTitle, fullScreenFlow == .column]) { await changeBar() }
-        .onChange(of: session.uiState.showsToolbar) { _, shows in
-            withAnimation(reduceMotion ? nil : .smooth) { isFolded = !shows }
+            if showsRemoteDisplay, let ruler { SessionToolbar(session: session, ruler: ruler, flow: flow(ruler)) }
         }
         // The surround is black in either appearance, so the presentation is dark while the remote
         // display shows: the status bar takes its style from the presentation, not from the bars.
@@ -149,7 +81,10 @@ struct SessionScreen: View {
         .preferredColorScheme(showsRemoteDisplay ? .dark : nil)
         // Full screen only: no clock or home indicator, and edge swipes go to the remote desktop
         // first (its Dock, menu bar, hot corners), so system gestures need a second swipe.
-        .statusBarHidden(ownsTheScreen)
+        .statusBarHidden(hidesClock)
+        .onChange(of: ownsTheScreen, initial: true) { _, owns in
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) { hidesClock = owns }
+        }
         .persistentSystemOverlays(ownsTheScreen ? .hidden : .automatic)
         .defersSystemGestures(on: ownsTheScreen ? .all : [])
         .background {
@@ -195,53 +130,14 @@ struct SessionScreen: View {
         }
     }
 
-    /// From the system's bar to the app's own and back. Each takes over where the other has its buttons.
-    private func changeBar() async {
-        guard showsRemoteDisplay else {
-            stage = session.uiState.showsFullScreen ? .own : .system
-            flow = fullScreenFlow
-            return
+    @ViewBuilder
+    private var leaveButton: some View {
+        if session.phase.isConnecting {
+            Button("Cancel", role: .cancel) { session.disconnect() }
+        } else {
+            Button("Disconnect", systemImage: "xmark", role: .close) { session.disconnect() }
+                .accessibilityIdentifier("close-session")
         }
-        if hidesTitle {
-            if stage == .system {
-                if let placedLayout { systemPlace = (placedLayout, toolbarPlace) }
-                flow = systemFlow
-                stage = .own
-                try? await Task.sleep(for: .milliseconds(60))
-                guard !Task.isCancelled else { return }
-            }
-            stage = .own
-            await turnBar(to: fullScreenFlow)
-        } else if stage != .system {
-            await turnBar(to: systemFlow)
-            guard !Task.isCancelled else { return }
-            stage = .handover
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            stage = .system
-        }
-    }
-
-    /// Rolls the app's bar up into its button and out of it the other way.
-    private func turnBar(to flow: ToolbarFlow) async {
-        let turns = flow != self.flow && !reduceMotion
-        if turns {
-            withAnimation(.smooth(duration: 0.28)) { isRolledUp = true }
-            try? await Task.sleep(for: .milliseconds(200))
-            // The next change, which rolls it out again, has begun.
-            guard !Task.isCancelled else { return }
-        }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.38)) {
-            self.flow = flow
-            isRolledUp = false
-            if !hidesTitle {
-                let isKnown = systemPlace?.layout == toolbarLayout
-                if isKnown, let systemPlace { toolbarPlace = systemPlace.place }
-                placedLayout = isKnown ? toolbarLayout : nil
-            }
-        }
-        // A spring goes on after its duration, and the system's bar takes over only from one at rest.
-        if !reduceMotion { try? await Task.sleep(for: .milliseconds(600)) }
     }
 
     private var pendingPrompt: Binding<PromptBroker.Pending?> {
@@ -262,9 +158,9 @@ struct SessionScreen: View {
             FailureView(session: session, failure: failure)
         case .connected, .reconnecting, .ended:
             SessionArrangement(foldOverride: launchOptions.foldOverride, onPoseChange: { session.setDeckDocked($0 == .docked) }) {
-                RemoteDisplayStage(session: session, measuredBarInsets: barInsets)
+                RemoteDisplayStage(session: session, bar: bar)
             } deck: {
-                InputDeck(session: session, hiddenBarInset: showsOwnBar ? toolbarPlace.clearOfCorners.topInset : nil, barEdge: barEdge)
+                InputDeck(session: session, bar: bar)
             }
         case .closed:
             Color.black.ignoresSafeArea()

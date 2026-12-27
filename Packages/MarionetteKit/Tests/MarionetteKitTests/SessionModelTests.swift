@@ -379,6 +379,52 @@ import Testing
         model.disconnect()
     }
 
+    /// An iPhone Duo puts the keyboard away for as long as a menu is open.
+    @Test func theToolbarStaysAsItIsWhileAKeyboardIsOnItsWayOrAwayForAMenu() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        #expect(model.toolbarObstruction == 0)
+        model.setInputPanel(.systemKeyboard)
+        model.setKeyboardOverlap(140)
+        #expect(model.toolbarObstruction == 140)
+        model.setKeyboardOverlap(0)
+        #expect(model.toolbarObstruction == 140)
+        #expect(model.uiState.bottomObstruction == 0, "the picture has the room meanwhile")
+        // The picture is not touched through a menu.
+        model.screenTouched()
+        #expect(model.toolbarObstruction == 0)
+        model.setKeyboardOverlap(140)
+        model.screenTouched()
+        #expect(model.toolbarObstruction == 140)
+        // From one keyboard to the other the bar moves once.
+        model.setInputPanel(.deckKeyboard)
+        model.setDeckOverlap(200)
+        model.setKeyboardOverlap(0)
+        #expect(model.toolbarObstruction == 200)
+        model.setInputPanel(.systemKeyboard)
+        #expect(model.toolbarObstruction == 200)
+        #expect(model.uiState.bottomObstruction == 0)
+        model.setKeyboardOverlap(140)
+        #expect(model.toolbarObstruction == 140)
+        // Chosen in a menu, while the keyboard is away for it.
+        model.setKeyboardOverlap(0)
+        model.setInputPanel(.hidden)
+        #expect(model.toolbarObstruction == 0)
+        model.disconnect()
+    }
+
+    @Test func aDeckBesideTheToolbarTakesNothingFromIt() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.setInputPanel(.trackpad)
+        model.setDeckOverlap(200, isBesideToolbar: true)
+        #expect(model.toolbarObstruction == 0)
+        #expect(model.uiState.bottomObstruction == 200)
+        model.setDeckOverlap(200)
+        #expect(model.toolbarObstruction == 200)
+        model.disconnect()
+    }
+
     @Test func remoteCopiesArriveOnTheLocalPasteboard() async throws {
         var scenario = fastScenario()
         scenario.initialRemoteClipboard = "from the Mac"

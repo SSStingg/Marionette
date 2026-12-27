@@ -13,13 +13,20 @@ import MarionetteKit
 /// Settings says to avoid it.
 struct RemoteDisplayStage: View {
     let session: SessionModel
-    /// What the app's own toolbar takes from the window's edges in full screen, once that is known.
-    let measuredBarInsets: EdgeInsets?
-    private var barInsets: EdgeInsets { measuredBarInsets ?? EdgeInsets() }
+    /// The toolbar over it, once its place is known.
+    let bar: ToolbarLayout?
+    /// What it takes from the window's edges, with the title out of full screen.
+    private var barInsets: EdgeInsets {
+        guard let bar else { return EdgeInsets() }
+        var insets = bar.insets
+        if !session.uiState.showsFullScreen { insets.top = bar.ruler.top }
+        return insets
+    }
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.launchOptions) private var launchOptions
     @Environment(\.foldContext) private var fold
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cameras: [ViewRect]?
 
     private struct Metrics: Equatable {
@@ -79,13 +86,13 @@ struct RemoteDisplayStage: View {
             // Out of full screen the picture keeps running under the bars, as in full screen; a
             // frosted edge keeps the title and the bar's buttons legible over it.
             .overlay {
-                if !session.uiState.showsFullScreen {
-                    VerticalBarEdgeReader { edge in
-                        BarEdgeEffect(insets: insets, verticalBarEdge: edge)
+                ZStack {
+                    if !session.uiState.showsFullScreen, let bar {
+                        BarEdgeEffect(top: bar.ruler.top, side: bar.ruler.side, verticalBarEdge: bar.edge).transition(.opacity)
                     }
-                    .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
-                    .transition(.opacity)
                 }
+                .ignoresSafeArea(ignoredRegions, edges: ignoredEdges)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: session.uiState.showsFullScreen)
             }
             // Laid out against the whole screen, so it can sit just above whatever is at the bottom: the
             // keyboard, the deck, or nothing.
@@ -124,13 +131,15 @@ struct RemoteDisplayStage: View {
         // The keyboard must not resize the stage; the viewport model slides the desktop instead.
         .ignoresSafeArea(isDocked ? [] : .keyboard)
         .background { Color.black.ignoresSafeArea() }
-        .overlay { StageStatus(session: session) }
+        .overlay { StageStatus(session: session).modifier(ClearOfBar(insets: barInsets)) }
         .overlay(alignment: .top) {
             // The drop well has the top of the picture while files are dragged there; a notice waits. It
             // also waits for the toolbar's place, so as not to move once it is read.
-            if let banner = session.banner, session.fileDrags.remoteDrag == nil, measuredBarInsets != nil {
+            if let banner = session.banner, session.fileDrags.remoteDrag == nil, bar != nil {
                 SessionBannerView(banner: banner) { session.dismissBanner() }
                     .padding(.horizontal)
+                    .padding(.top, 8)
+                    .frame(maxHeight: .infinity, alignment: .top)
                     .modifier(ClearOfBar(insets: barInsets, isBelowWindowControls: session.uiState.isWindowed))
                     // Like the bars, this floats over a picture whose surround is black.
                     .environment(\.colorScheme, .dark)
@@ -139,20 +148,20 @@ struct RemoteDisplayStage: View {
     }
 }
 
-/// Puts a notice at the top beside the toolbar that the app draws in full screen, or below it.
+/// Keeps what is over the picture clear of the toolbar, as the safe area does of a bar of the system's.
 private struct ClearOfBar: ViewModifier {
     let insets: EdgeInsets
     /// In a window smaller than the screen the system's window controls are in the top corner.
-    let isBelowWindowControls: Bool
+    var isBelowWindowControls = false
 
     func body(content: Content) -> some View {
         GeometryReader { proxy in
             let safeArea = proxy.safeAreaInsets
             content
-                .padding(.top, max(insets.top - safeArea.top, isBelowWindowControls ? 48 : 0) + 8)
-                .padding(.leading, max(0, insets.leading - safeArea.leading))
-                .padding(.trailing, max(0, insets.trailing - safeArea.trailing))
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaPadding(.top, max(insets.top - safeArea.top, isBelowWindowControls ? 48 : 0))
+                .safeAreaPadding(.leading, max(0, insets.leading - safeArea.leading))
+                .safeAreaPadding(.trailing, max(0, insets.trailing - safeArea.trailing))
         }
     }
 }
@@ -163,19 +172,15 @@ private struct ClearOfBar: ViewModifier {
 /// material solid along the screen's edge, where the title and clock are, fading toward the picture.
 /// Not a bar background (no line or fill of its own); takes no touches.
 private struct BarEdgeEffect: View {
-    let insets: EdgeInsets
-    /// The side the bars stand along as a column (closed iPhone Duo), or nil where they run across the top.
+    /// What the bar and the clock take there.
+    let top, side: Double
+    /// The side the bar stands along as a column (iPhone Duo), or nil where it runs across the top.
     let verticalBarEdge: HorizontalEdge?
 
     var body: some View {
         ZStack {
-            band(edge: .top, length: insets.top)
-            if let verticalBarEdge {
-                band(
-                    edge: verticalBarEdge == .leading ? .leading : .trailing,
-                    length: verticalBarEdge == .leading ? insets.leading : insets.trailing
-                )
-            }
+            band(edge: .top, length: top)
+            if let verticalBarEdge { band(edge: verticalBarEdge == .leading ? .leading : .trailing, length: side) }
         }
         .environment(\.colorScheme, .dark)
         .allowsHitTesting(false)

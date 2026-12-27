@@ -63,7 +63,9 @@ struct SessionPasteControl: View {
                     } primaryAction: {
                         if session.pasteDeviceClipboard() { PasteOptionsTip.hasPasted = true }
                     }
-                    .badge(hasNews ? Text(verbatim: "") : nil)
+                    .overlay(alignment: .topTrailing) {
+                        if hasNews { Circle().fill(.red).frame(width: 9, height: 9).padding(7).allowsHitTesting(false) }
+                    }
                     .accessibilityHint("Pastes the clipboard. Press and hold to paste a password")
                 }
             }

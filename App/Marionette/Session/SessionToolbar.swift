@@ -2,530 +2,366 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import MarionetteKit
-import RemoteDesktopCore
-import RemoteDesktopInteraction
 import SwiftUI
+import TipKit
 
-/// The session's controls, all in the navigation bar: Disconnect, and as one piece of glass Hide
-/// Toolbar, the tools the user chose, and a More menu with everything else. What does not fit moves to
-/// that menu by itself. In full screen ``FullScreenToolbar`` takes its place.
+/// The session's toolbar: Disconnect, and as one piece of glass the button that hides the rest, the
+/// tools the user chose, and a More menu with everything else.
 ///
-/// The bar hangs from the top trailing corner, and that glass rolls up into Hide Toolbar at its near
-/// end: the top of a bar at the side, the trailing end of one across the top. For that they have to be
-/// one piece: a group apart only fades.
+/// The app draws it, on every device and in full screen or not: the system stands a bar up only on an
+/// iPhone Duo, keeps the touches beside its buttons, which here are the Mac's, and has no button that
+/// fades. The system does say where it belongs (``ToolbarRulerReader``).
 ///
-/// No button gives its place to another one: what a second tap does has to be what the first did, or
-/// its opposite.
-struct SessionToolbar: ToolbarContent {
+/// What is on screen follows from the state alone, by way of ``ToolbarLayout``. A change of it is one
+/// animation, from however things are to how they are to be, and waits for no other, so that none can
+/// come at a bad moment.
+struct SessionToolbar: View {
     let session: SessionModel
-    /// The bar's. Before iOS 27 a bar does not move what does not fit to its menu by itself.
-    let width: Double
-    /// The side the system stands the bar up along, if it does (iPhone Duo).
-    let barEdge: HorizontalEdge?
-    /// The tools and the More menu are folded into the button that brings them back.
-    var isFolded = false
+    let ruler: ToolbarRuler
+    let flow: ToolbarLayout.Flow
 
-    var body: some ToolbarContent {
-        let showsSession = session.phase.showsRemoteDisplay
-        if #available(iOS 27, *) {
-            ToolbarItem(placement: .topBarLeading) { leaveButton }.visibilityPriority(.high)
-        } else {
-            ToolbarItem(placement: .topBarLeading) { leaveButton }
-        }
-        if showsSession, barEdge != nil { foldItem }
-        if showsSession, !isFolded {
-            let tools = barTools
-            if #available(iOS 27, *) {
-                ForEach(tools) { tool in
-                    ToolbarItem(placement: .topBarTrailing) { SessionToolControl(session: session, tool: tool) }
-                        .visibilityPriority(tool.staysInBar ? .high : .automatic)
-                }
-                ToolbarOverflowMenu { SessionMoreMenu(session: session, barTools: tools) }
-            } else {
-                ForEach(tools) { tool in
-                    ToolbarItem(placement: .topBarTrailing) { SessionToolControl(session: session, tool: tool) }
-                }
-                ToolbarItemGroup(placement: .secondaryAction) { SessionMoreMenu(session: session, barTools: tools) }
-            }
-        }
-        if showsSession, barEdge == nil { foldItem }
+    private let hiddenControlsTip = HiddenControlsTip()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+
+    private var ui: SessionUIState { session.uiState }
+
+    /// What the bar is animated by.
+    private struct Look: Equatable {
+        let ruler: ToolbarRuler
+        let flow: ToolbarLayout.Flow
+        let slots: [ToolbarLayout.Slot]?
+        let isOut, isFullScreen, showsFold: Bool
     }
-
-    @ToolbarContentBuilder
-    private var foldItem: some ToolbarContent {
-        if #available(iOS 27, *) {
-            // Pinned, it is beyond the More menu too.
-            ToolbarItem(placement: barEdge == nil ? .topBarPinnedTrailing : .topBarTrailing) { FoldToolbarButton(session: session, isShown: !isFolded, barEdge: barEdge) }
-                .visibilityPriority(.high)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) { FoldToolbarButton(session: session, isShown: !isFolded, barEdge: barEdge) }
-        }
-    }
-
-    private var barTools: [SessionTool] {
-        let tools = session.uiState.toolbarTools.filter(session.offers)
-        // A keyboard or the deck takes the lower part of a bar at the side. The system keyboard has a key
-        // that puts it away; the deck has not.
-        if barEdge != nil, session.uiState.deckSurface != nil { return tools.filter { $0 == .inputPanel } }
-        if barEdge != nil, session.uiState.bottomObstruction > 0 { return [] }
-        if #available(iOS 27, *) { return tools }
-        return SessionTool.fitting(tools, in: width, isWindowed: session.uiState.isWindowed)
-    }
-
-    @ViewBuilder
-    private var leaveButton: some View {
-        if session.phase.isConnecting {
-            Button("Cancel", role: .cancel) { session.disconnect() }
-        } else {
-            Button("Disconnect", systemImage: "xmark", role: .close) { session.disconnect() }
-                .accessibilityIdentifier("close-session")
-        }
-    }
-}
-
-struct FoldToolbarButton: View {
-    let session: SessionModel
-    let isShown: Bool
-    let barEdge: HorizontalEdge?
 
     var body: some View {
-        Button {
-            session.setControlsCollapsed(isShown)
-        } label: {
-            Label { Text(isShown ? "Hide Toolbar" : "Show Toolbar") } icon: { ToolbarGlyph(isShown: isShown, edge: barEdge).image }
+        GeometryReader { proxy in
+            let bar = ToolbarLayout(window: proxy.size, ruler: ruler, flow: flow)
+            // Folded like a laptop, only the upper half has the picture.
+            let bottom = ui.isDeckDocked ? proxy.size.height / 2 : proxy.size.height - session.toolbarObstruction
+            // The button that hides the bar, the tools and the More menu, as far as there is room. The menu has
+            // everything, and is the last to go.
+            let places = bar.places(above: bottom)
+            let tools = SessionTool.fitting(ui.toolbarTools.filter(session.offers), room: places - 2)
+            let slots = ui.showsToolbar && places > 0 ? bar.slots(for: tools, afterFold: places > 1) : nil
+            let isFullScreen = ui.showsFullScreen
+            // Hidden in full screen, the button fades after a few seconds without a touch, so that nothing is
+            // left over the picture when a mouse is used. With VoiceOver it stays: the touch that brings it
+            // back cannot be found by ear.
+            let isFaded = !ui.showsToolbar && isFullScreen && !ui.isControlsHandleVisible && !voiceOverEnabled
+            let showsFold = !isFaded && places > (ui.showsToolbar ? 1 : 0)
+            let motion: Animation? = reduceMotion ? nil : .smooth(duration: 0.4)
+            ZStack {
+                ZStack {
+                    if !isFullScreen { title(beside: bar, slots: slots) }
+                    if showsFold || slots != nil {
+                        // It hangs on that button, and goes where it goes as one.
+                        rest(of: bar, slots: slots, showsFold: showsFold)
+                            .geometryGroup()
+                            .offset(x: bar.fold.x, y: bar.fold.y)
+                            .transition(.opacity)
+                    }
+                    if ui.showsToolbar || !isFullScreen { leaveButton(of: bar).position(bar.leave).transition(.opacity) }
+                    tips(beside: bar, slots: slots, isFaded: isFaded)
+                }
+                // On an iPhone Duo that is turned over it does not fly across the window.
+                .id(bar.isLeft)
+                .transition(.opacity)
+            }
+            // A window that is turned is animated by the system, and the bar moves in it. In one that is opened
+            // or dragged to another size it is in its place at once.
+            .animation(UIView.inheritedAnimationDuration > 0 ? motion : nil, value: proxy.size)
+            .animation(motion, value: Look(ruler: ruler, flow: flow, slots: slots, isOut: ui.showsToolbar, isFullScreen: isFullScreen, showsFold: showsFold))
+            // The touch that brought the button back is what the tip asks for.
+            .onChange(of: isFaded) { if !isFaded { hiddenControlsTip.invalidate(reason: .actionPerformed) } }
         }
-        .accessibilityIdentifier(isShown ? "collapse-controls" : "expand-controls")
+        .ignoresSafeArea()
+        .labelStyle(BarGlyphLabelStyle())
+        .buttonStyle(BarGlyphButtonStyle())
+        .toggleStyle(BarGlyphToggleStyle())
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .tint(.primary)
+        // Dark glass with light glyphs in either appearance: it floats over a remote screen and its
+        // black surround, and has to read on both.
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func leaveButton(of bar: ToolbarLayout) -> some View {
+        Button("Disconnect", systemImage: "xmark") { session.disconnect() }
+            .frame(width: bar.thickness, height: bar.thickness)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityIdentifier("close-session")
+    }
+
+    /// The button that hides the bar and what is between it and the bar's end, which rolls up into it. All
+    /// of it is laid out around that button.
+    ///
+    /// Hidden and shown, the glass goes over the buttons, which stay where they are. When there is room for
+    /// more of them or for fewer, those that stay move together or apart, and the others come after that and
+    /// go before it. Along the way that the bar does not go there is no more than that first button: going
+    /// the other way is rolling up there and out here.
+    private func rest(of bar: ToolbarLayout, slots: [ToolbarLayout.Slot]?, showsFold: Bool) -> some View {
+        let glass = glass(of: bar, slots: slots)
+        // Of what comes and goes while others move.
+        let givesWay = AnyTransition.asymmetric(
+            insertion: .opacity.animation(.smooth(duration: 0.2).delay(0.25)),
+            removal: .opacity.animation(.smooth(duration: 0.1))
+        )
+        // A little smaller than that button's, so as not to show at the bar's end.
+        let rolledUp = bar.glass(to: 0).insetBy(dx: 1, dy: 1)
+        return ZStack {
+            GlassEffectContainer(spacing: 0) {
+                ZStack {
+                    ForEach(ToolbarLayout.Flow.allCases, id: \.self) { way in
+                        Color.clear
+                            .glassEffect(.regular, in: .rect(cornerRadius: bar.thickness / 2))
+                            .placed(at: way == flow ? glass : rolledUp)
+                    }
+                }
+            }
+            ForEach(ToolbarLayout.Flow.allCases, id: \.self) { way in
+                ZStack {
+                    // Keeps the mask in its place, with buttons or without.
+                    Color.clear
+                    if way == flow, let slots {
+                        ZStack {
+                            // The Mac gets no touch that falls between two buttons.
+                            Color.clear.contentShape(.rect).onTapGesture {}.accessibilityHidden(true).placed(at: glass)
+                            ForEach(slots) { slot in
+                                Group {
+                                    if let tool = slot.tool {
+                                        SessionToolControl(session: session, tool: tool)
+                                    } else {
+                                        Menu("More", systemImage: "ellipsis") { SessionMoreMenu(session: session, barTools: slots.compactMap(\.tool)) }
+                                            .accessibilityIdentifier("more-menu")
+                                    }
+                                }
+                                .position(bar.place(slot.index))
+                                .transition(givesWay)
+                            }
+                        }
+                        // After the glass, and after the clock: when that comes back there can be room for fewer.
+                        .transition(.asymmetric(insertion: .opacity.animation(.smooth(duration: 0.3).delay(0.12)), removal: .opacity))
+                    }
+                }
+                .mask {
+                    RoundedRectangle(cornerRadius: bar.thickness / 2).placed(at: way == flow ? glass : rolledUp)
+                }
+            }
+            if showsFold { FoldToolbarButton(session: session, bar: bar).position(.zero).transition(givesWay) }
+        }
+    }
+
+    private func glass(of bar: ToolbarLayout, slots: [ToolbarLayout.Slot]?) -> CGRect {
+        bar.glass(to: slots?.map(\.index).max() ?? 0)
+    }
+
+    // MARK: Title
+
+    /// Where the system has it: in the middle of the window or, if the bar is in the way there, beside
+    /// Disconnect; and at the top over a bar at the side. Without room for it there is none.
+    @ViewBuilder
+    private func title(beside bar: ToolbarLayout, slots: [ToolbarLayout.Slot]?) -> some View {
+        let glass = glass(of: bar, slots: slots).offsetBy(dx: bar.fold.x, dy: bar.fold.y)
+        let free: ClosedRange<Double>? = switch flow {
+        case .row where bar.isLeft: Self.range(from: glass.maxX + 12, to: bar.leave.x - bar.thickness / 2 - 12)
+        case .row: Self.range(from: bar.leave.x + bar.thickness / 2 + 12, to: glass.minX - 12)
+        case .column: Self.range(from: bar.isLeft ? ruler.side : 20, to: bar.window.width - (bar.isLeft ? 20 : ruler.side))
+        }
+        if let free {
+            TitleLayout(free: free, line: ruler.titleLine, isCentred: flow == .row) {
+                Text(session.title).font(.headline)
+                Text(session.statusLine).font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .dynamicTypeSize(BarGlyph.textSizes)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            // Not before what crosses its place has passed.
+            .transition(.asymmetric(insertion: .opacity.animation(.smooth(duration: 0.25).delay(0.25)), removal: .opacity))
+        }
+    }
+
+    private static func range(from start: Double, to end: Double) -> ClosedRange<Double>? {
+        end - start < 90 ? nil : start...end
+    }
+
+    // MARK: Tips
+
+    @ViewBuilder
+    private func tips(beside bar: ToolbarLayout, slots: [ToolbarLayout.Slot]?, isFaded: Bool) -> some View {
+        // In place of the button, the first time it has faded.
+        if isFaded, session.phase == .connected {
+            TipView(hiddenControlsTip)
+                .frame(maxWidth: 340)
+                .fixedSize(horizontal: false, vertical: true)
+                // It is on the screen that it says to tap.
+                .simultaneousGesture(TapGesture().onEnded { session.screenTouched() })
+                .modifier(PlainControls())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bar.isLeft ? .topLeading : .topTrailing)
+                .padding(.top, bar.fold.y - bar.thickness / 2)
+                .padding(bar.isLeft ? .leading : .trailing, (bar.isLeft ? bar.fold.x : bar.window.width - bar.fold.x) - bar.thickness / 2)
+                .padding(bar.isLeft ? .trailing : .leading, 16)
+                .transition(.opacity)
+        }
+        if let slot = slots?.first(where: { $0.tool == .paste }) {
+            let place = bar.place(slot.index)
+            let paste = CGRect(x: bar.fold.x + place.x, y: bar.fold.y + place.y, width: 0, height: 0).insetBy(dx: -19, dy: -19)
+            PasteOptionsTipView(button: paste, barEdge: bar.edge)
+                .modifier(PlainControls())
+        }
     }
 }
 
-/// The symbol that hides the toolbar and shows it again: a screen with its bar where the bar is, and a
-/// chevron the way the bar goes, into its near end and out of it.
-struct ToolbarGlyph {
-    let isShown: Bool
+extension ToolbarLayout {
     /// The side the bar stands along, or nil at the top.
-    let edge: HorizontalEdge?
+    var edge: HorizontalEdge? { flow == .row ? nil : isLeft ? .leading : .trailing }
 
-    /// One image, since a menu shows no other kind of icon.
-    var image: Image { Image(uiImage: drawn) }
-
-    private var drawn: UIImage {
-        // The names, and the middle of what the bar leaves free.
-        let (screenName, chevronName, middle) = switch edge {
-        case nil: ("rectangle.topthird.inset.filled", isShown ? "chevron.forward" : "chevron.backward", CGPoint(x: 0.5, y: 0.65))
-        case .leading: ("rectangle.leadingthird.inset.filled", isShown ? "chevron.up" : "chevron.down", CGPoint(x: 0.63, y: 0.5))
-        case .trailing: ("rectangle.trailingthird.inset.filled", isShown ? "chevron.up" : "chevron.down", CGPoint(x: 0.37, y: 0.5))
+    /// What the bar takes from the window's edges, for what is laid out beside it.
+    var insets: EdgeInsets {
+        switch edge {
+        case nil: EdgeInsets(top: fold.y + thickness / 2, leading: 0, bottom: 0, trailing: 0)
+        case .leading: EdgeInsets(top: 0, leading: fold.x + thickness / 2, bottom: 0, trailing: 0)
+        case .trailing: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: window.width - fold.x + thickness / 2)
         }
-        guard let screen = UIImage(systemName: screenName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)),
-              let chevron = UIImage(systemName: chevronName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .black))
-        else { return UIImage() }
-        return UIGraphicsImageRenderer(size: screen.size).image { _ in
-            screen.draw(at: .zero)
-            chevron.draw(at: CGPoint(x: screen.size.width * middle.x - chevron.size.width / 2, y: screen.size.height * middle.y - chevron.size.height / 2))
-        }.withRenderingMode(.alwaysTemplate)
     }
 }
 
-/// Where the system would have its bar in full screen: a copy of it that is laid out as the bar itself
-/// is, on any device and in any window, but neither seen nor touched. It is there only until it is
-/// ``settled``: VoiceOver finds its buttons, whatever is said about them.
-struct ToolbarMeasure: View {
+private extension View {
+    func placed(at rect: CGRect) -> some View {
+        frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
+    }
+}
+
+/// Two lines around a third: in the middle of the window if they fit there, or else from the start of what is free.
+private struct TitleLayout: Layout {
+    let free: ClosedRange<Double>
+    let line: Double
+    let isCentred: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(width: free.upperBound - free.lowerBound, height: nil)
+        let sizes = subviews.map { $0.sizeThatFits(room) }
+        let half = (sizes.map(\.width).max() ?? 0) / 2
+        let fits = isCentred && bounds.width / 2 - half >= free.lowerBound && bounds.width / 2 + half <= free.upperBound
+        var y = bounds.minY + line - sizes.map(\.height).reduce(0, +) / 2
+        for (subview, size) in zip(subviews, sizes) {
+            subview.place(at: CGPoint(x: bounds.minX + (fits ? (bounds.width - size.width) / 2 : free.lowerBound), y: y), anchor: .topLeading, proposal: room)
+            y += size.height
+        }
+    }
+}
+
+/// Hides the toolbar and shows it again. A screen with its bar where the bar is, and a chevron the way
+/// the bar goes: into this button, and out of it.
+private struct FoldToolbarButton: View {
     let session: SessionModel
-    let width: Double
-    let barEdge: HorizontalEdge?
-    @Binding var place: ToolbarPlace
-    let settled: () -> Void
+    let bar: ToolbarLayout
 
     var body: some View {
-        NavigationStack {
-            Color.clear
-                .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { if $0 > 0 { place.topInset = $0 } }
-                .background { BarButtonReader { button, leave, _ in (place.button, place.leave) = (button, leave) } settled: { settled() } }
-                .toolbar { SessionToolbar(session: session, width: width, barEdge: barEdge, isFolded: true) }
-                .navigationBarTitleDisplayMode(.inline)
+        let isOut = session.uiState.showsToolbar
+        // The screen, the middle of what its bar leaves free, and the way into this button.
+        let (screen, middle, inward) = switch bar.edge {
+        case nil: ("rectangle.topthird.inset.filled", UnitPoint(x: 0.5, y: 0.65), Angle.degrees(bar.isLeft ? -90 : 90))
+        case .leading: ("rectangle.leadingthird.inset.filled", UnitPoint(x: 0.63, y: 0.5), Angle.zero)
+        case .trailing: ("rectangle.trailingthird.inset.filled", UnitPoint(x: 0.37, y: 0.5), Angle.zero)
         }
-        .opacity(0)
-        .allowsHitTesting(false)
-    }
-}
-
-/// Asks the system where it put Hide Toolbar and Paste in the bar this view is under. A bar's button
-/// says nothing of its place to SwiftUI, and a plain view, which would, is not put in a bar at the side.
-struct BarButtonReader: UIViewControllerRepresentable {
-    let moved: (_ fold: CGRect, _ leave: CGRect?, _ paste: CGRect?) -> Void
-    /// The buttons have had the time to get to where they stay.
-    var settled: (() -> Void)?
-
-    func makeUIViewController(context: Context) -> Reader { Reader() }
-
-    func updateUIViewController(_ reader: Reader, context: Context) {
-        reader.moved = moved
-        reader.settled = settled
-        reader.readSoon()
-    }
-
-    final class Reader: UIViewController {
-        var moved: ((CGRect, CGRect?, CGRect?) -> Void)?
-        var settled: (() -> Void)?
-        private var reading: Task<Void, Never>?
-        private var hasRead = false
-
-        override func viewDidLayoutSubviews() {
-            super.viewDidLayoutSubviews()
-            readSoon()
-        }
-
-        /// The bar lays its buttons out after the view under it, and may move them there.
-        func readSoon() {
-            reading?.cancel()
-            reading = Task { [weak self] in
-                for delay in [0, 50, 150, 400] {
-                    try? await Task.sleep(for: .milliseconds(delay))
-                    guard !Task.isCancelled else { return }
-                    self?.read()
-                }
-                // Without the button's place nothing on screen would bring the toolbar back.
-                while let self, !hasRead {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    guard !Task.isCancelled else { return }
-                    read()
-                }
-                self?.settled?()
-            }
-        }
-
-        private func read() {
-            guard let window = view.window, let bar = navigationController?.topViewController?.navigationItem else { return }
-            let buttons = (bar.leadingItemGroups + bar.trailingItemGroups + [bar.pinnedTrailingGroup].compactMap(\.self)).flatMap(\.barButtonItems)
-            func place(of titles: String...) -> CGRect? {
-                buttons.first { titles.contains($0.title ?? "") }?.frame(in: window).flatMap { $0.isEmpty ? nil : $0 }
-            }
-            guard let fold = place(of: String(localized: "Hide Toolbar"), String(localized: "Show Toolbar")) else { return }
-            hasRead = true
-            moved?(fold, place(of: String(localized: "Disconnect")), place(of: SessionTool.paste.title))
-        }
-    }
-}
-
-/// What decides where the bar's buttons are.
-struct ToolbarLayout: Equatable {
-    var window = CGSize.zero
-    var barEdge: HorizontalEdge?
-    var isFullScreen = false
-}
-
-struct ToolbarPlace: Equatable {
-    /// The button that folds it and brings it back, in the window's coordinates.
-    var button: CGRect?
-    var leave: CGRect?
-    /// Paste, or the More menu where that has no room.
-    var paste: CGRect?
-    /// What the bar takes at the top, the system's own reserve included.
-    var topInset: Double?
-
-    /// The same with the buttons out of reach of a window's corners. iPadOS takes touches up to some
-    /// 50 points from one for resizing, and without the clock the system's bar goes up into there; this
-    /// is the height it has under the clock.
-    var clearOfCorners: ToolbarPlace {
-        guard UIDevice.current.userInterfaceIdiom == .pad, let button, button.midY < Self.clearOfCorner else { return self }
-        let down = Self.clearOfCorner - button.midY
-        return ToolbarPlace(button: button.offsetBy(dx: 0, dy: down), leave: leave?.offsetBy(dx: 0, dy: down), paste: paste, topInset: topInset.map { $0 + down })
-    }
-
-    private static let clearOfCorner = 54.0
-}
-
-extension SessionTool {
-    var systemImage: String {
-        switch self {
-        case .inputMode: "hand.tap"
-        case .inputPanel: "keyboard"
-        case .paste: "doc.on.clipboard"
-        case .actualSize: "1.magnifyingglass"
-        case .scaleToFit: "arrow.up.left.and.down.right.magnifyingglass"
-        case .view: "display.2"
-        case .quality: "dial.medium"
-        // Screen Sharing's symbol for the same setting.
-        case .highDynamicRange: "square.stack.3d.up"
-        case .curtain: "lock.display"
-        case .shortcuts: "command"
-        case .files: "folder"
-        case .sound: "speaker.slash"
-        case .fullScreen: "arrow.up.left.and.arrow.down.right"
-        }
-    }
-}
-
-extension SessionModel {
-    /// Whether a tool has anything to do in this session. One that has only for now is disabled instead.
-    func offers(_ tool: SessionTool) -> Bool {
-        switch tool {
-        case .inputMode, .inputPanel, .paste, .actualSize, .scaleToFit, .shortcuts, .files: true
-        case .view: layout.displays.count > 1 || !availableExternalDisplayModes.isEmpty
-        case .quality: !features.qualityPresets.isEmpty
-        case .highDynamicRange: offersHDR
-        case .curtain: features.curtain != .unavailable(.notSupportedByBackend)
-        case .sound: features.audio.isAvailable
-        // In a window there is no leaving full screen: the session is the window.
-        case .fullScreen: !uiState.isWindowed
-        }
-    }
-}
-
-extension InputPanel {
-    var systemImage: String {
-        switch self {
-        case .trackpad: "rectangle.and.hand.point.up.left"
-        case .deckKeyboard: "command.square"
-        case .systemKeyboard: "keyboard"
-        case .hidden: "keyboard.chevron.compact.down"
-        }
-    }
-}
-
-/// One tool, in the bar or in the More menu.
-struct SessionToolControl: View {
-    let session: SessionModel
-    let tool: SessionTool
-    var isInMenu = false
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        switch tool {
-        case .inputMode: inputMode
-        case .inputPanel: inputPanel
-        case .paste: SessionPasteControl(session: session, placement: isInMenu ? .menu : .toolbar)
-        // Screen Sharing's two zooms: Scale to Fit, which keeps the picture fitted through
-        // rotations and folds, and Actual Size, a zoom like any other.
-        case .actualSize:
-            Button(tool.title, systemImage: tool.systemImage) { session.setZoomMode(.actualSize) }
-                .accessibilityIdentifier("actual-size")
-        case .scaleToFit:
-            Button(tool.title, systemImage: tool.systemImage) { session.setScaleToFit(true) }
-                .disabled(session.uiState.zoomMode == .fit)
-                .accessibilityIdentifier("scale-to-fit")
-        case .view:
-            Menu(tool.title, systemImage: tool.systemImage) { viewMenu }
-                .accessibilityIdentifier("view-menu")
-        case .quality: quality
-        case .highDynamicRange:
-            // Off and disabled where HDR cannot happen; the choice itself is kept for when it can.
-            Toggle(tool.title, systemImage: tool.systemImage, isOn: Binding(get: { session.isHDREnabled && session.isHDRAvailable }, set: { session.setHDREnabled($0) }))
-                .disabled(!session.isHDRAvailable)
-                .accessibilityIdentifier("high-dynamic-range")
-        case .curtain: curtain
-        case .shortcuts: shortcuts
-        case .files:
-            Button("Files…", systemImage: tool.systemImage) { session.setFilesPresented(true) }
-                .accessibilityIdentifier("open-files")
-        case .sound:
-            Toggle(tool.title, systemImage: tool.systemImage, isOn: Binding(get: { session.isAudioMuted }, set: { session.setAudioMuted($0) }))
-                .accessibilityIdentifier("mute-sound")
-        case .fullScreen: fullScreen
-        }
-    }
-
-    private var fullScreen: some View {
-        let isOn = session.uiState.isFullScreen
-        return Button(isOn ? "Exit Full Screen" : "Full Screen", systemImage: isOn ? "arrow.down.right.and.arrow.up.left" : tool.systemImage) {
-            session.setFullScreen(!isOn)
-        }
-        .accessibilityIdentifier(isOn ? "exit-full-screen" : "enter-full-screen")
-    }
-
-    private var inputMode: some View {
-        let mode = session.uiState.inputMode
-        return Button(tool.title, systemImage: mode == .touch ? tool.systemImage : "cursorarrow.motionlines") {
-            session.toggleInputMode()
-        }
-        .toolbarAccessibilityValue(mode == .touch ? String(localized: "Direct Input") : String(localized: "Trackpad"), of: tool)
-        .accessibilityHint("Switches between touching the screen directly and using it as a trackpad")
-        .accessibilityIdentifier("toggle-input-mode")
-        // The picture is on the monitor: this screen can only be a trackpad.
-        .disabled(session.externalDisplayMode == .externalOnly)
-    }
-
-    /// A press shows or hides the on-screen input (the last shown, or the Settings default); a long
-    /// press chooses one. Docked, a press switches between trackpad and Mac keyboard, and the other
-    /// options are disabled.
-    @ViewBuilder
-    private var inputPanel: some View {
-        let ui = session.uiState
-        // The glyph is the panel on screen, or the one a press brings up: never a "hide" glyph.
-        let symbol = session.panelForKeyboardControl.systemImage
-        Group {
-            if isInMenu {
-                Menu(tool.title, systemImage: symbol) { inputPanels }
-            } else {
-                Menu {
-                    inputPanels
-                } label: {
-                    Label(tool.title, systemImage: symbol)
-                } primaryAction: {
-                    session.toggleInputPanel()
-                }
-                .accessibilityHint(ui.isDeckDocked
-                    ? "Switches the lower screen between the trackpad and the Mac keyboard"
-                    : "Shows or hides the on-screen input. Press and hold to choose input type")
-            }
-        }
-        .toolbarAccessibilityValue(ui.inputPanel.title, of: tool)
-        .accessibilityIdentifier("input-panel")
-        // The password field has the keyboard.
-        .disabled(!session.acceptsInput || session.uiState.isPasswordEntryPresented)
-    }
-
-    private var inputPanels: some View {
-        ForEach(InputPanel.allCases, id: \.self) { option in
-            Toggle(option.title, systemImage: option.systemImage, isOn: Binding(get: { session.uiState.inputPanel == option }, set: { if $0 { session.setInputPanel(option) } }))
-                .disabled(session.uiState.isDeckDocked && !option.isAvailableDocked)
-        }
-    }
-
-    private var quality: some View {
-        // A picker by itself would show the choice in the bar, in words.
-        Menu(tool.title, systemImage: tool.systemImage) {
-            Picker(tool.title, selection: Binding(get: { session.quality }, set: { session.setQuality($0) })) {
-                ForEach(session.features.qualityPresets, id: \.self) { preset in
-                    Text(preset == .adaptive ? "Adaptive Quality" : "Full Quality").tag(preset)
-                }
-            }
-            .pickerStyle(.inline)
-        }
-        .accessibilityIdentifier("quality-menu")
-    }
-
-    /// Curtain mode hides the computer's own screen.
-    @ViewBuilder
-    private var curtain: some View {
-        if case .unavailable(let reason) = session.features.curtain {
-            // A menu shows the second text as a subtitle, which wraps.
-            Button {} label: {
-                Label {
-                    Text(tool.title)
-                    Text(reason.explanation)
-                } icon: {
-                    Image(systemName: tool.systemImage)
-                }
-            }
-            .disabled(true)
-        } else {
-            Toggle(tool.title, systemImage: tool.systemImage, isOn: Binding(get: { session.features.isCurtained }, set: { session.setCurtained($0) }))
-                .accessibilityIdentifier("curtain-mode")
-        }
-    }
-
-    private var shortcuts: some View {
-        Menu(tool.title, systemImage: tool.systemImage) {
-            ForEach(ShortcutCatalog.Category.allCases, id: \.self) { category in
-                Section(category.title) {
-                    ForEach(ShortcutCatalog.shortcuts(in: category)) { shortcut in
-                        Button("\(shortcut.title)  \(shortcut.symbols)") { session.perform(shortcut) }
+        Button {
+            session.setControlsCollapsed(isOut)
+        } label: {
+            Label {
+                Text(isOut ? "Hide Toolbar" : "Show Toolbar")
+            } icon: {
+                Image(systemName: screen).font(.system(size: 20, weight: .medium)).imageScale(.medium).overlay {
+                    GeometryReader { proxy in
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 8, weight: .black))
+                            .imageScale(.medium)
+                            .rotationEffect(isOut ? inward : inward + .degrees(180))
+                            .position(x: proxy.size.width * middle.x, y: proxy.size.height * middle.y)
                     }
                 }
             }
         }
-        .disabled(!session.acceptsInput)
-    }
-
-    @ViewBuilder
-    private var viewMenu: some View {
-        if session.layout.displays.count > 1 {
-            Picker("Display", selection: Binding(get: { session.selectedDisplay?.id }, set: { if let id = $0 { session.selectDisplay(id) } })) {
-                ForEach(session.layout.displays) { display in
-                    Label(display.name, systemImage: "display").tag(Optional(display.id))
-                }
-            }
-            .pickerStyle(.inline)
-        }
-        if session.layout.displays.count > 1, ExternalDisplayController.shared.offersDisplayWindow {
-            Button("Show Other Display in New Window", systemImage: "macwindow.badge.plus") {
-                let other = session.layout.displays.first { $0.id != session.selectedDisplay?.id } ?? session.layout.displays[0]
-                openWindow(id: "session", value: SessionWindowID(sessionID: session.id, displayID: other.id.rawValue))
-            }
-            .accessibilityIdentifier("open-display-window")
-        }
-        if !session.availableExternalDisplayModes.isEmpty {
-            Section(ExternalDisplayController.shared.isWindow ? "Other Window" : "External Display") {
-                Picker("External Display", selection: Binding(get: { session.externalDisplayMode }, set: { session.setExternalDisplayMode($0) })) {
-                    ForEach(session.availableExternalDisplayModes, id: \.self) { mode in
-                        Label(mode.title, systemImage: mode.symbolName).tag(mode)
-                    }
-                }
-                .pickerStyle(.inline)
-                .accessibilityIdentifier("external-display-mode")
-            }
-        }
+        .accessibilityIdentifier(isOut ? "collapse-controls" : "expand-controls")
     }
 }
 
-extension View {
-    /// A tool's state for VoiceOver. In its label, as a bar does not pass on an accessibility value
-    /// (iOS 27).
-    func toolbarAccessibilityValue(_ value: String?, of tool: SessionTool) -> some View {
-        accessibilityLabel(value.map { "\(tool.title), \($0)" } ?? tool.title)
+/// A bar's glyph, its title for VoiceOver and, held, the Large Content Viewer.
+private struct BarGlyphLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon
+            .modifier(BarGlyph.Size())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel { _ in configuration.title }
+            .accessibilityShowsLargeContentViewer { configuration.title; configuration.icon }
     }
 }
 
-/// What the More menu always holds: the tools that are not in the bar, what the computer can be
-/// told to do, and the connection.
-struct SessionMoreMenu: View {
-    let session: SessionModel
-    let barTools: [SessionTool]
+/// On, a tool is drawn on a lighter ground.
+private struct BarGlyphToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: { configuration.label }
+            .background(.primary.opacity(configuration.isOn ? 0.22 : 0), in: .circle.inset(by: 4))
+            .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}
+
+/// For what is among the bar's buttons but not one of them.
+private struct PlainControls: ViewModifier {
+    func body(content: Content) -> some View {
+        content.labelStyle(.automatic).buttonStyle(.automatic).tint(.accentColor)
+    }
+}
+
+/// Said once, when the button of the hidden toolbar fades for the first time and nothing on screen
+/// shows how to get the controls back.
+struct HiddenControlsTip: Tip {
+    var title: Text { Text("Toolbar Button Is Hidden") }
+    var message: Text? { Text("Tap the screen to show it again.") }
+    var image: Image? { Image(systemName: "hand.tap") }
+}
+
+/// A plain glyph button that dims while it cannot be used, as the system's bar buttons do.
+struct BarGlyphButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
+            .contentShape(.hoverEffect, .circle)
+            .hoverEffect()
+    }
+}
+
+/// A glyph on glass of this app's own, sized like a bar button's.
+struct BarGlyph: View {
+    let systemImage: String
 
     var body: some View {
-        let others = SessionTool.others(than: barTools).filter(session.offers)
-        ForEach(others.filter { $0 != .curtain }) { SessionToolControl(session: session, tool: $0, isInMenu: true) }
-        if !session.features.remoteActions.isEmpty || others.contains(.curtain) {
-            // A menu of its own: the bar adds what did not fit below all this, and that has to be in
-            // reach without scrolling.
-            Menu("On the Computer", systemImage: "desktopcomputer") {
-                ForEach(session.features.remoteActions, id: \.self) { action in
-                    Button(action.title, systemImage: action.symbolName) { session.perform(action) }
-                }
-                if others.contains(.curtain) { SessionToolControl(session: session, tool: .curtain, isInMenu: true) }
-            }
-            .accessibilityIdentifier("computer-menu")
-        }
-        Section {
-            Menu("Connection", systemImage: "info.circle") { ConnectionDetails(session: session) }
-            Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { session.disconnect() }
-        }
+        Image(systemName: systemImage)
+            .foregroundStyle(.primary)
+            .modifier(Size())
     }
-}
 
-/// What a menu says about the connection.
-struct ConnectionDetails: View {
-    let session: SessionModel
+    /// As far as what is in a bar grows with the text size, in the system's bars too.
+    static let textSizes = DynamicTypeSize.large ... .xxLarge
 
-    var body: some View {
-        if let info = session.info {
-            Section(info.remoteName) {
-                Label(info.mode.title, systemImage: info.mode == .highPerformance ? "bolt.fill" : "display")
-                if info.isTunnelled {
-                    Label("Through an SSH Tunnel", systemImage: "lock.fill")
-                } else if info.isEncrypted {
-                    Label("Direct Connection, Encrypted", systemImage: "lock.fill")
-                } else {
-                    // A menu shows the second text as a subtitle, which wraps; one long label is cut off.
-                    Label {
-                        Text("Not Secure")
-                        Text(SessionBanner.notEncryptedMessage)
-                    } icon: {
-                        Image(systemName: "lock.open")
-                    }
-                }
-                if session.isShowingHDR {
-                    Label("HDR", systemImage: "sun.max")
-                }
-                if case .unavailable(let reason) = session.features.audio {
-                    Label {
-                        Text("No Sound")
-                        Text(reason.explanation)
-                    } icon: {
-                        Image(systemName: "speaker.slash")
-                    }
-                }
-            }
+    /// The system's own for the buttons of a bar.
+    struct Size: ViewModifier {
+        func body(content: Content) -> some View {
+            content
+                .font(.body.weight(.medium))
+                .imageScale(.large)
+                .dynamicTypeSize(BarGlyph.textSizes)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
     }
 }

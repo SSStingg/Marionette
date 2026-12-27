@@ -53,10 +53,8 @@ extension XCUIApplication {
         }
     }
 
-    /// The session toolbar's More menu. It is the system's, which names it, one way in a bar across
-    /// the screen and another in the column of a closed iPhone Duo. With the toolbar folded away this
-    /// is the library's, behind the session.
-    var moreMenu: XCUIElement { buttons.matching(NSPredicate(format: "identifier ENDSWITH 'OverflowBarButtonItem' OR identifier == 'more-menu'")).firstMatch }
+    /// The session toolbar's More menu.
+    var moreMenu: XCUIElement { buttons["more-menu"].firstMatch }
 
     /// What leads the toolbar for as long as it shows.
     var leaveButton: XCUIElement { buttons["close-session"].firstMatch }

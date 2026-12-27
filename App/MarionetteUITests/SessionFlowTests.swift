@@ -644,8 +644,7 @@ final class SessionFlowTests: XCTestCase {
         let hide = app.buttons["collapse-controls"].waitToExist().frame
         app.buttons["collapse-controls"].tap()
         let show = app.buttons["expand-controls"].waitToExist().frame
-        // The bar gives a button beside others a little more room on one side.
-        XCTAssertEqual(show.midX, hide.midX, accuracy: 4, "the toolbar comes back from where it went")
+        XCTAssertEqual(show.midX, hide.midX, accuracy: 1, "the toolbar comes back from where it went")
         XCTAssertEqual(show.midY, hide.midY, accuracy: 1)
         // Only full screen takes the title and Disconnect too.
         XCTAssertTrue(app.moreMenu.waitForNonExistence(timeout: 5))
@@ -666,6 +665,25 @@ final class SessionFlowTests: XCTestCase {
         app.moreMenu.waitToExist()
         // Folding and opening it clicks nothing on the Mac.
         XCTAssertTrue((app.remoteDisplay.value as? String ?? "").contains("0 clicks"))
+    }
+
+    /// With the keyboard up there is room for fewer tools in a bar at the side.
+    @MainActor
+    func testTheToolbarsMenusStayOpenWithTheKeyboardUp() {
+        let app = XCUIApplication.marionette(autoConnect: true, extra: ["-session.fullScreen", "YES"])
+        app.remoteDisplay.waitToExist()
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "High Performance"))
+        app.showInputPanel("System Keyboard")
+        app.keyboards.firstMatch.waitToExist()
+        app.moreMenu.waitToExist().tap()
+        app.disconnectInMenu.waitToExist()
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.disconnectInMenu.exists)
+        // Beside the menu, over the picture.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.45)).tap()
+        XCTAssertTrue(app.disconnectInMenu.waitForNonExistence(timeout: 5))
+        app.showInputPanel("Hidden")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

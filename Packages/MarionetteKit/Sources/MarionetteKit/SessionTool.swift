@@ -37,25 +37,11 @@ public enum SessionTool: String, Sendable, Hashable, Codable, CaseIterable, Iden
         allCases.filter { !chosen.contains($0) }
     }
 
-    /// Whether the tool is among the last to leave a bar without room: the way out of full screen, and
-    /// what takes the keyboard away.
-    public var staysInBar: Bool { self == .inputPanel || self == .fullScreen }
-
-    /// The tools that a bar of this width has room for, beside Disconnect, Hide Toolbar and the More
-    /// menu: the first ones, after those that stay (``staysInBar``). For systems whose bar does not
-    /// work that out.
-    ///
-    /// - Parameters:
-    ///   - isWindowed: The window's own controls, to close and resize it, lead the bar.
-    ///   - buttonWidth: What a button takes in the bar, with the space around it, in points.
-    public static func fitting(_ tools: [SessionTool], in width: Double, isWindowed: Bool, buttonWidth: Double = 56) -> [SessionTool] {
-        // The three others, and the gaps around the tools.
-        fitting(tools, room: Int(width / buttonWidth) - (isWindowed ? 5 : 4))
-    }
-
-    /// The same for a bar with room for so many tools.
+    /// What a bar with room for so many tools has of them: the first ones, but the way out of full screen
+    /// before any other, and before that what takes the keyboard away.
     public static func fitting(_ tools: [SessionTool], room: Int) -> [SessionTool] {
-        let kept = Set((tools.filter(\.staysInBar) + tools.filter { !$0.staysInBar }).prefix(max(0, room)))
+        let lastToLeave = [SessionTool.inputPanel, .fullScreen].filter(tools.contains)
+        let kept = Set((lastToLeave + tools.filter { !lastToLeave.contains($0) }).prefix(max(0, room)))
         return tools.filter(kept.contains)
     }
 

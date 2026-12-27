@@ -330,14 +330,13 @@ import Testing
 
     @Test func aBarHoldsTheFirstToolsItHasRoomForAndThoseThatStay() {
         let tools = SessionTool.allCases
-        #expect(SessionTool.fitting(tools, in: 0, isWindowed: false).isEmpty)
-        #expect(SessionTool.fitting(tools, in: 402, isWindowed: false) == [.inputMode, .inputPanel, .fullScreen])
-        #expect(SessionTool.fitting([.files, .paste, .sound, .view], in: 402, isWindowed: false) == [.files, .paste, .sound])
-        #expect(SessionTool.fitting(tools, in: 600, isWindowed: false).count == 6)
-        #expect(SessionTool.fitting(tools, in: 600, isWindowed: true).count == 5)
-        #expect(SessionTool.fitting(tools, in: 5000, isWindowed: true) == tools)
         #expect(SessionTool.fitting(tools, room: 3) == [.inputMode, .inputPanel, .fullScreen])
-        #expect(SessionTool.fitting(tools, room: -1).isEmpty)
+        #expect(SessionTool.fitting([.files, .paste, .sound, .view], room: 3) == [.files, .paste, .sound])
+        #expect(SessionTool.fitting(tools, room: tools.count) == tools)
+        #expect(SessionTool.fitting(tools, room: 0).isEmpty)
+        // In whatever order they were chosen: what the keyboard control shows need not have a key that hides it.
+        #expect(SessionTool.fitting([.paste, .fullScreen, .inputPanel], room: 2) == [.fullScreen, .inputPanel])
+        #expect(SessionTool.fitting([.paste, .fullScreen, .inputPanel], room: 1) == [.inputPanel])
     }
 
     @Test func aToolbarChosenInSettingsReachesAnOpenSession() throws {

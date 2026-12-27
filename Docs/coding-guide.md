@@ -23,6 +23,12 @@ When the system offers no API for something, leave the feature out; do not work 
 - **Toolbars.** Primary actions go in `.topBarTrailing`, the rest in `.secondaryAction`. A
   session's controls are all in its toolbar (`SessionToolbar`), and what the user has not put in the
   bar is in its More menu. The iPad menu bar (`MarionetteCommands`) offers the same commands.
+- **The session's toolbar** is drawn by the app, in and out of full screen, because no system bar can
+  hide into a button, go down the side of any device or leave the touches beside it to the computer.
+  Its places are the system's (`RulerController`), and what shows follows from the state by way of
+  `ToolbarLayout`, in one animation. Keep it so: a second bar, a step that waits for another or a
+  remembered place is what makes a toolbar jump. Try a change to it on every device and in every pose
+  of an iPhone Duo, with presses that come before the last one has finished.
 - **Glass** is for floating chrome only. Content surfaces, such as key caps and the input deck, are
   opaque. Chrome laid over the remote picture uses the dark colour scheme.
 - **iPhone Duo.** Only `SessionArrangement` and `FoldContext` touch fold APIs, behind

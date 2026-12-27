@@ -13,10 +13,8 @@ import MarionetteKit
 /// keyboard. The deck stays in the view tree; only what it draws changes.
 struct InputDeck: View {
     let session: SessionModel
-    /// What the toolbar takes at the top while it shows, known while it is folded away.
-    var hiddenBarInset: Double?
-    /// The side the system stands its bars up along, if it does.
-    var barEdge: HorizontalEdge?
+    /// The toolbar above it, once its place is known.
+    let bar: ToolbarLayout?
     @Environment(\.foldContext) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The deck takes no touches for a moment after it appears or goes between the keys and the
@@ -36,16 +34,18 @@ struct InputDeck: View {
                 } else if let surface {
                     // Room for five rows of keys and the function row. The trackpad alone is the
                     // same height, so going between the two leaves the remote picture where it is.
-                    // So does folding the toolbar away: the room it leaves is not the deck's.
-                    let freed = hiddenBarInset.map { max(0, $0 - proxy.safeAreaInsets.top) } ?? 0
-                    // Beside a bar at the side it is lower, for the four buttons that bar needs.
-                    let height = min(380, max(barEdge == nil ? 270 : 256, (proxy.size.height - freed) * (barEdge == nil ? 0.48 : 0.45)))
-                    DeckPanel(session: session, surface: surface)
+                    let below = proxy.size.height - max(0, (bar?.ruler.top ?? 0) - proxy.safeAreaInsets.top)
+                    // Under a bar at the side it is lower, for the four buttons that bar needs.
+                    let hasBarAtSide = bar?.ruler.flow == .column
+                    let height = min(380, max(hasBarAtSide ? 256 : 270, below * (hasBarAtSide ? 0.45 : 0.48)))
+                    let overlap = height + proxy.safeAreaInsets.bottom
+                    let besideBar = bar.flatMap { $0.goesBeside(overlap) ? $0.insets : nil }
+                    let tell = { session.setDeckOverlap(overlap, isBesideToolbar: besideBar != nil) }
+                    DeckPanel(session: session, surface: surface, bar: besideBar ?? EdgeInsets())
                         .frame(height: height)
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .onChange(of: height + proxy.safeAreaInsets.bottom, initial: true) { _, overlap in
-                            session.setDeckOverlap(overlap)
-                        }
+                        .onChange(of: overlap, initial: true, tell)
+                        .onChange(of: besideBar, tell)
                         .transition(.move(edge: .bottom))
                 }
             }
@@ -56,6 +56,8 @@ struct InputDeck: View {
                 if clear { session.setDeckOverlap(0) }
             }
         }
+        // The system keyboard is still there when the deck comes in its place, and takes no room from it.
+        .ignoresSafeArea(.keyboard)
         // With nothing to draw, the deck must not take touches meant for the remote display.
         .allowsHitTesting((isDocked || surface != nil) && isSettled)
         .task(id: surface) {
@@ -77,6 +79,8 @@ struct InputDeck: View {
 private struct DeckPanel: View {
     let session: SessionModel
     let surface: DeckSurface
+    /// What the toolbar takes at the side, where it goes down over the deck.
+    var bar = EdgeInsets()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -121,7 +125,8 @@ private struct DeckPanel: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: growth)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsKeys)
         }
-        .padding(.horizontal, 6)
+        .padding(.leading, bar.leading + 6)
+        .padding(.trailing, bar.trailing + 6)
         .padding(.top, 8)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
