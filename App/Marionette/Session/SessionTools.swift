@@ -104,12 +104,18 @@ struct SessionToolControl: View {
         .accessibilityIdentifier(isOn ? "exit-full-screen" : "enter-full-screen")
     }
 
+    /// The glyph says which mode it is; in a menu a checkmark does too.
     private var inputMode: some View {
-        let mode = session.uiState.inputMode
-        return Button(tool.title, systemImage: mode == .touch ? tool.systemImage : "cursorarrow.motionlines") {
-            session.toggleInputMode()
+        let isTouch = session.uiState.inputMode == .touch
+        let symbol = isTouch ? tool.systemImage : "cursorarrow.motionlines"
+        return Group {
+            if isInMenu {
+                Toggle(tool.title, systemImage: symbol, isOn: Binding(get: { isTouch }, set: { _ in session.toggleInputMode() }))
+            } else {
+                Button(tool.title, systemImage: symbol) { session.toggleInputMode() }
+                    .toolbarAccessibilityValue(isTouch ? String(localized: "Direct Input") : String(localized: "Trackpad"), of: tool)
+            }
         }
-        .toolbarAccessibilityValue(mode == .touch ? String(localized: "Direct Input") : String(localized: "Trackpad"), of: tool)
         .accessibilityHint("Switches between touching the screen directly and using it as a trackpad")
         .accessibilityIdentifier("toggle-input-mode")
         // The picture is on the monitor: this screen can only be a trackpad.

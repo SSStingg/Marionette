@@ -667,6 +667,21 @@ final class SessionFlowTests: XCTestCase {
         XCTAssertTrue((app.remoteDisplay.value as? String ?? "").contains("0 clicks"))
     }
 
+    /// Left out of the bar, Touch Mode is in the More menu, with a checkmark while it is on.
+    @MainActor
+    func testTouchModeHasACheckmarkInTheMoreMenu() {
+        let app = XCUIApplication.marionette(autoConnect: true, extra: ["-session.toolbar", "(fullScreen)"])
+        app.remoteDisplay.waitToExist()
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "touch mode"))
+        app.moreMenu.waitToExist().tap()
+        let touchMode = app.buttons["Touch Mode"].firstMatch
+        XCTAssertTrue(touchMode.waitToExist().isSelected)
+        touchMode.tap()
+        XCTAssertTrue(app.waitForRemoteDisplay(containing: "trackpad mode"))
+        app.moreMenu.waitToExist().tap()
+        XCTAssertFalse(touchMode.waitToExist().isSelected)
+    }
+
     /// With the keyboard up there is room for fewer tools in a bar at the side.
     @MainActor
     func testTheToolbarsMenusStayOpenWithTheKeyboardUp() {
