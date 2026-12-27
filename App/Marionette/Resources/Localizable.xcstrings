@@ -162,6 +162,16 @@
         }
       }
     },
+    "Actions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作"
+          }
+        }
+      }
+    },
     "Actual Size" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2058,16 +2068,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅对下一个按键生效"
-          }
-        }
-      }
-    },
-    "On the Computer" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在电脑上"
           }
         }
       }

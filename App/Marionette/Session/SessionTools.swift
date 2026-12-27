@@ -249,7 +249,7 @@ struct SessionMoreMenu: View {
         ForEach(others.filter { $0 != .curtain }) { SessionToolControl(session: session, tool: $0, isInMenu: true) }
         if !session.features.remoteActions.isEmpty || others.contains(.curtain) {
             // A menu of its own, so that this one is seen without scrolling.
-            Menu("On the Computer", systemImage: "desktopcomputer") {
+            Menu("Actions", systemImage: "macwindow.and.cursorarrow") {
                 ForEach(session.features.remoteActions, id: \.self) { action in
                     Button(action.title, systemImage: action.symbolName) { session.perform(action) }
                 }
