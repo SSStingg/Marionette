@@ -238,7 +238,7 @@ import Testing
         model.setDeckOverlap(240)
         model.setPasswordEntryPresented(true)
         #expect(model.uiState.deckSurface == nil)
-        #expect(model.uiState.bottomObstruction == 0)
+        #expect(model.uiState.bottomObstruction == 240, "the keyboard is on its way")
         #expect(model.uiState.inputPanel == .trackpad, "the user's choice is not changed")
         model.setPasswordEntryPresented(false)
         #expect(model.uiState.deckSurface == .trackpad)

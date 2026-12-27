@@ -256,8 +256,10 @@ public final class SessionModel: Identifiable {
     private var chosenDisplayKey: String { "session.display.\(computer.id.uuidString)" }
     @ObservationIgnored private var handleFadeTask: Task<Void, Never>?
     @ObservationIgnored private var keyboardOverlap = 0.0
+    /// Of the deck as it was last laid out.
     @ObservationIgnored private var deckOverlap = 0.0
     @ObservationIgnored private var isDeckBesideToolbar = false
+    @ObservationIgnored private var obstructionTask: Task<Void, Never>?
     /// Plays haptics for gesture milestones; set by the platform layer.
     @ObservationIgnored public var onFeedback: ((InteractionEffect.Feedback) -> Void)?
     /// Called once, when the session connects for the first time; not when it reconnects.
@@ -755,6 +757,7 @@ public final class SessionModel: Identifiable {
         session = nil
         resetKeyboardDocument()
         uiState.isPasswordEntryPresented = false
+        deckChanged()
     }
 
     /// Hands back the tunnel's SSH connection, if any, so it can be closed after the session.
@@ -1112,7 +1115,7 @@ public final class SessionModel: Identifiable {
         cancelGestures()
         uiState.inputPanel = panel
         let isShown = panel != .hidden && !uiState.isDeckDocked
-        if uiState.deckSurface == nil { setDeckOverlap(0) }
+        deckChanged()
         savePreferences(shownInputPanel: isShown ? panel : nil, dockedInputPanel: uiState.isDeckDocked ? panel : nil)
     }
 
@@ -1140,18 +1143,15 @@ public final class SessionModel: Identifiable {
         cancelGestures()
         uiState.isDeckDocked = docked
         if docked {
-            setDeckOverlap(0)
             inputPanelBeforeDocking = uiState.inputPanel
             // Read at each fold: the choice may have been made in another window since this one opened.
             let chosen = SessionPreferences(defaults: dependencies.defaults).dockedInputPanel
             uiState.inputPanel = chosen ?? panelForKeyboardControl.docked
-        } else {
-            if let before = inputPanelBeforeDocking {
-                inputPanelBeforeDocking = nil
-                uiState.inputPanel = before
-                if uiState.deckSurface == nil { setDeckOverlap(0) }
-            }
+        } else if let before = inputPanelBeforeDocking {
+            inputPanelBeforeDocking = nil
+            uiState.inputPanel = before
         }
+        deckChanged()
     }
 
     /// Full screen: the remote display takes the whole screen, under the camera too, with no bars,
@@ -1217,7 +1217,7 @@ public final class SessionModel: Identifiable {
         guard presented != uiState.isPasswordEntryPresented, acceptsInput || !presented else { return }
         if presented { releaseAllInput() }
         uiState.isPasswordEntryPresented = presented
-        if uiState.deckSurface == nil { setDeckOverlap(0) }
+        deckChanged()
     }
 
     /// What the password field holds is sent: typed at the remote machine, and the field goes.
@@ -1225,6 +1225,7 @@ public final class SessionModel: Identifiable {
         guard uiState.isPasswordEntryPresented else { return }
         typePassword(password)
         uiState.isPasswordEntryPresented = false
+        deckChanged()
     }
 
     public func setAccessoryPage(_ page: AccessoryPage) {
@@ -1275,23 +1276,49 @@ public final class SessionModel: Identifiable {
 
     /// How far the software keyboard reaches up into the stage view.
     public func setKeyboardOverlap(_ height: Double) {
+        // One that is away says so more than once, also while it is asked for again.
+        guard max(0, height) != keyboardOverlap else { return }
         keyboardOverlap = max(0, height)
         updateObstruction()
     }
 
-    /// How far the opened input deck reaches up into the stage view (zero when docked beside it), and
-    /// whether that is beside the toolbar, not below it.
+    /// How far the input deck reaches up into the stage view where it is opened over it, and whether that is
+    /// beside the toolbar, not below it. It counts for as long as the deck is chosen, also while the session is
+    /// not live and the deck out of the way: the picture would move there and back around a reconnection.
     public func setDeckOverlap(_ height: Double, isBesideToolbar: Bool = false) {
         deckOverlap = max(0, height)
         isDeckBesideToolbar = isBesideToolbar
-        updateObstruction()
+        if isDeckOverStage { updateObstruction() }
+    }
+
+    private var isDeckOverStage: Bool { uiState.deckSurface != nil && !uiState.isDeckDocked }
+
+    /// The deck has come or gone.
+    private func deckChanged() {
+        guard uiState.deckSurface == nil, expectsKeyboard, keyboardOverlap == 0, uiState.bottomObstruction > 0 else { return updateObstruction() }
+        // The keyboard comes in its place and has yet to say how high it is. Until then, or until it is plain
+        // that none comes, the picture stays where it is: it would go down and up again.
+        obstructionTask?.cancel()
+        let clock = dependencies.clock
+        obstructionTask = Task { [weak self] in
+            try? await clock.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            self.toolbarObstruction = 0
+            self.updateObstruction()
+        }
+    }
+
+    /// The keyboard was asked for: it is there or on its way, unless the system has it away.
+    private var expectsKeyboard: Bool {
+        session != nil && (uiState.isKeyboardRequested || uiState.isPasswordEntryPresented)
     }
 
     private func updateObstruction() {
-        let insets = ViewInsets(bottom: max(keyboardOverlap, deckOverlap))
+        obstructionTask?.cancel()
+        let deck = isDeckOverStage ? deckOverlap : 0
+        let insets = ViewInsets(bottom: max(keyboardOverlap, deck))
         if insets.bottom != uiState.bottomObstruction { uiState.bottomObstruction = insets.bottom }
-        let belowToolbar = max(keyboardOverlap, isDeckBesideToolbar ? 0 : deckOverlap)
-        let expectsKeyboard = phase == .connected && (uiState.isKeyboardRequested || uiState.isPasswordEntryPresented)
+        let belowToolbar = max(keyboardOverlap, isDeckBesideToolbar ? 0 : deck)
         if belowToolbar != toolbarObstruction, belowToolbar > 0 || !expectsKeyboard { toolbarObstruction = belowToolbar }
         guard insets != uiState.viewport.obstructionInsets else { return }
         uiState.viewport.obstructionInsets = insets

@@ -403,13 +403,67 @@ import Testing
         #expect(model.toolbarObstruction == 200)
         model.setInputPanel(.systemKeyboard)
         #expect(model.toolbarObstruction == 200)
-        #expect(model.uiState.bottomObstruction == 0)
         model.setKeyboardOverlap(140)
         #expect(model.toolbarObstruction == 140)
         // Chosen in a menu, while the keyboard is away for it.
         model.setKeyboardOverlap(0)
         model.setInputPanel(.hidden)
         #expect(model.toolbarObstruction == 0)
+        // Lost, the connection takes the keyboard with it for good.
+        model.setInputPanel(.systemKeyboard)
+        model.setKeyboardOverlap(140)
+        model.setKeyboardOverlap(0)
+        #expect(model.toolbarObstruction == 140)
+        fixture.backend.sessions[0].simulateDisconnect(.connectionLost(detail: ""))
+        try await waitUntil { model.toolbarObstruction == 0 }
+        model.disconnect()
+    }
+
+    @Test func thePictureStaysWhereItIsWhileTheKeyboardComesInTheDecksPlace() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.setInputPanel(.deckKeyboard)
+        model.setDeckOverlap(200)
+        model.setInputPanel(.systemKeyboard)
+        #expect(model.uiState.bottomObstruction == 200)
+        // Meanwhile the deck leaves the screen, and the keyboard says again that it is away.
+        model.setDeckOverlap(0)
+        model.setKeyboardOverlap(0)
+        #expect(model.uiState.bottomObstruction == 200)
+        model.setKeyboardOverlap(240)
+        #expect(model.uiState.bottomObstruction == 240)
+        model.setKeyboardOverlap(0)
+        #expect(model.uiState.bottomObstruction == 0, "the keyboard itself goes: the room is the picture's at once")
+        // None comes.
+        model.setInputPanel(.deckKeyboard)
+        model.setDeckOverlap(200)
+        model.setInputPanel(.systemKeyboard)
+        #expect(model.uiState.bottomObstruction == 200)
+        try await waitUntil { model.uiState.bottomObstruction == 0 }
+        #expect(model.toolbarObstruction == 0)
+        model.disconnect()
+    }
+
+    @Test func theDeckTakesItsRoomForAsLongAsItIsChosen() async throws {
+        let fixture = try Fixture()
+        let model = try await fixture.connectedModel()
+        model.setInputPanel(.deckKeyboard)
+        model.setDeckOverlap(200)
+        model.setInputPanel(.hidden)
+        #expect(model.uiState.bottomObstruction == 0)
+        #expect(model.toolbarObstruction == 0)
+        // Shown again before it has left the screen, it is not laid out anew.
+        model.setInputPanel(.deckKeyboard)
+        #expect(model.uiState.bottomObstruction == 200)
+        #expect(model.toolbarObstruction == 200)
+        model.setDeckDocked(true)
+        #expect(model.uiState.bottomObstruction == 0)
+        // Off the screen, it has another height when it comes back.
+        model.setDeckOverlap(0)
+        model.setDeckDocked(false)
+        #expect(model.uiState.bottomObstruction == 0)
+        model.setDeckOverlap(260)
+        #expect(model.uiState.bottomObstruction == 260)
         model.disconnect()
     }
 

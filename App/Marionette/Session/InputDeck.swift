@@ -46,15 +46,15 @@ struct InputDeck: View {
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .onChange(of: overlap, initial: true, tell)
                         .onChange(of: besideBar, tell)
+                        // Off the screen and not chosen, it has no height until it is laid out again: the device
+                        // may have been turned by then.
+                        .onDisappear {
+                            if session.uiState.deckSurface == nil || session.uiState.isDeckDocked { session.setDeckOverlap(0) }
+                        }
                         .transition(.move(edge: .bottom))
                 }
             }
             .animation(reduceMotion ? nil : .snappy, value: surface != nil)
-            // Out of the way only while the session is not live, the deck keeps its room, so that the
-            // picture does not move there and back around a reconnection.
-            .onChange(of: isDocked || session.uiState.deckSurface == nil, initial: true) { _, clear in
-                if clear { session.setDeckOverlap(0) }
-            }
         }
         // The system keyboard is still there when the deck comes in its place, and takes no room from it.
         .ignoresSafeArea(.keyboard)
