@@ -1,6 +1,8 @@
 // Copyright © 2026 Turing Software, LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import AVFAudio
+import AVFAudioShim
 import Foundation
 import RemoteDesktopCore
 @testable import RemoteDesktopRender
@@ -171,6 +173,41 @@ struct AudioPlayerTests {
         #expect(player.scheduledChunkCount > 27)
         #expect(player.isEngineRunning)
         player.stop()
+    }
+
+    /// The system can take the hardware from a running engine, as when the app leaves the screen.
+    @Test func survivesANodeThatCannotStart() async throws {
+        let player = offlinePlayer()
+        let start = ContinuousClock.now
+        player.enqueue(tone(at: start))
+        player.disconnectNode()
+        // The gap makes the player start its node again.
+        player.enqueue(tone(at: start + .seconds(1)))
+        player.waitUntilIdle()
+        #expect(player.scheduledChunkCount == 1)
+        #expect(player.droppedChunkCount == 1)
+
+        #expect(await eventually(within: engineStartTimeout) {
+            player.enqueue(tone())
+            player.waitUntilIdle()
+            return player.scheduledChunkCount > 1
+        })
+        player.stop()
+    }
+
+    @Test func theShimReturnsWhatTheSystemRaises() throws {
+        let engine = AVAudioEngine()
+        let node = AVAudioPlayerNode()
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        try engine.start()
+        #expect(marionette_player_node_play(node))
+        node.stop()
+        engine.disconnectNodeOutput(node)
+        #expect(!marionette_player_node_play(node))
+        engine.stop()
     }
 
     @Test func followsAFormatChange() throws {

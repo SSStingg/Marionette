@@ -16,13 +16,15 @@ let package = Package(
         .package(path: "../RemoteDesktopCore"),
     ],
     targets: [
+        .target(name: "AVFAudioShim"),
         .target(
             name: "RemoteDesktopRender",
-            dependencies: [.product(name: "RemoteDesktopCore", package: "RemoteDesktopCore")]
+            dependencies: ["AVFAudioShim", .product(name: "RemoteDesktopCore", package: "RemoteDesktopCore")]
         ),
         .testTarget(
             name: "RemoteDesktopRenderTests",
             dependencies: [
+                "AVFAudioShim",
                 "RemoteDesktopRender",
                 .product(name: "RemoteDesktopCore", package: "RemoteDesktopCore"),
                 .product(name: "RemoteDesktopSimulated", package: "RemoteDesktopCore"),

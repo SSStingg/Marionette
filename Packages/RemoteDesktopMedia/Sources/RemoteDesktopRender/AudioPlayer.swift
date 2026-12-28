@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import AVFAudio
+import AVFAudioShim
 import Foundation
 public import RemoteDesktopCore
 import Synchronization
@@ -151,6 +152,11 @@ public final class AudioPlayer: Sendable {
     /// Pulls `frameCount` frames through an offline engine and returns the first channel. For tests.
     func renderOffline(frameCount: Int) -> [Float]? {
         queue.sync { pipeline.renderOffline(frameCount: frameCount) }
+    }
+
+    /// Takes the player node's way to the output, so that it cannot be started. For tests.
+    func disconnectNode() {
+        queue.sync { pipeline.disconnectNode() }
     }
 
     /// Whether the engine has reported every scheduled frame played. It reports from its own
@@ -320,6 +326,7 @@ private final class Pipeline: @unchecked Sendable {
         if let expected = nextPresentation, abs(Self.seconds(chunk.presentationTime - expected)) > Self.seconds(Self.discontinuity) {
             // A new stream, or sound after a long gap: what is queued belongs to the past.
             flush(node)
+            guard start(node) else { return .dropped }
         }
         nextPresentation = chunk.presentationTime + duration
 
@@ -420,6 +427,11 @@ private final class Pipeline: @unchecked Sendable {
         return result
     }
 
+    func disconnectNode() {
+        guard let engine, let node else { return }
+        engine.disconnectNodeOutput(node)
+    }
+
     /// The system changed the engine's configuration or reset the media services: everything is
     /// built again on the next chunk.
     func systemReset(sessionToo: Bool) {
@@ -475,31 +487,46 @@ private final class Pipeline: @unchecked Sendable {
             // First chunk, or the system stopped the engine (route change, interruption).
             do {
                 try engine.start()
-                startFailures = 0
             } catch {
-                // No output device, or the session is interrupted. Try again shortly, not per
-                // chunk; after a few failures build everything again, audio session included.
-                startFailures += 1
-                if startFailures >= Self.startFailuresBeforeRebuild {
-                    systemReset(sessionToo: true)
-                    startFailures = 0
-                }
-                retryStartAfter = .now + .seconds(1)
+                // No output device, or the session is interrupted.
+                startFailed()
                 return false
             }
             flush(node)
         }
-        if !node.isPlaying { node.play() }
-        return true
+        return node.isPlaying || start(node)
     }
 
+    /// Starts the player node, on a running engine. An engine counts as running while the system
+    /// holds back its hardware (as the app goes into the background, say), and a node cannot start then.
+    private func start(_ node: AVAudioPlayerNode) -> Bool {
+        let isPlaying = if #available(iOS 27, macOS 27, visionOS 27, *) {
+            (try? node.playAudio()) != nil
+        } else {
+            marionette_player_node_play(node)
+        }
+        if isPlaying { startFailures = 0 } else { startFailed() }
+        return isPlaying
+    }
+
+    /// Has the next start wait a while, rather than be tried with every chunk. After a few failures
+    /// everything is built again, audio session included.
+    private func startFailed() {
+        startFailures += 1
+        if startFailures >= Self.startFailuresBeforeRebuild {
+            systemReset(sessionToo: true)
+            startFailures = 0
+        }
+        retryStartAfter = .now + .seconds(1)
+    }
+
+    /// Empties the queue and leaves the node stopped.
     private func flush(_ node: AVAudioPlayerNode) {
         node.stop()
         counter = PlaybackCounter()
         scheduledFrames = 0
         consecutiveDroppedFrames = 0
         cushion.restart()
-        if engine?.isRunning == true { node.play() }
     }
 
     private func observe(_ engine: AVAudioEngine) {
