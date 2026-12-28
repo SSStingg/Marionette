@@ -462,9 +462,8 @@ final class VNCSessionCore: Sendable, InputSink {
                     actions.append { $0.sendKey(keysym: stroke.keysym, isDown: stroke.isDown) }
                 }
             case .text(let text):
-                for keysym in text.flatMap({ X11Keysym.keysyms(for: $0, style: shared.keyStyle) }) {
-                    actions.append { $0.sendKey(keysym: keysym, isDown: true) }
-                    actions.append { $0.sendKey(keysym: keysym, isDown: false) }
+                for stroke in MacTyping.strokes(for: text, layout: nil, style: shared.keyStyle, held: shared.keysDown.values) {
+                    actions.append { $0.sendKey(keysym: stroke.keysym, isDown: stroke.isDown) }
                 }
             case .pointer(let pointer):
                 guard pointer.layoutGeneration == shared.layout.generation, let frame = shared.layout[pointer.display]?.frameInDesktop else { return nil }

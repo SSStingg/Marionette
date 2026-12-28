@@ -9,6 +9,9 @@
 /// key, and types "1" for "!".
 ///
 /// A modifier that turns out wrong does no harm on the Mac itself, which goes by the keysym.
+///
+/// Other servers get Shift around capitals only: they press a Shift of their own for a capital that
+/// comes without one, and a KDE Plasma desktop behind TigerVNC can leave it down.
 public enum MacTyping {
     /// One key going down or up.
     public struct Stroke: Sendable, Hashable {
@@ -23,8 +26,11 @@ public enum MacTyping {
     /// - Parameters:
     ///   - layout: The Mac's keyboard layout. Of one that is not known, `nil`, only that a capital
     ///     letter takes Shift is taken for granted.
+    ///   - style: How the server reads keysyms. Of a server that is not a Mac, the layout is not known.
     ///   - held: The keysyms already down, whose modifiers are neither pressed again nor let go.
-    public static func strokes(for text: String, layout: MacKeyMap?, held: some Collection<UInt32>) -> [Stroke] {
+    public static func strokes(
+        for text: String, layout: MacKeyMap?, style: X11Keysym.ModifierStyle = .mac, held: some Collection<UInt32>
+    ) -> [Stroke] {
         let isShiftHeld = held.contains(X11Keysym.shiftLeft) || held.contains(X11Keysym.shiftRight)
         let isOptionHeld = held.contains(X11Keysym.metaLeft) || held.contains(X11Keysym.metaRight)
         var strokes: [Stroke] = []
@@ -39,7 +45,7 @@ public enum MacTyping {
             for keysym in pressed.reversed() where !wanted.contains(keysym) { strokes.append(Stroke(keysym: keysym, isDown: false)) }
             for keysym in wanted where !pressed.contains(keysym) { strokes.append(Stroke(keysym: keysym, isDown: true)) }
             pressed = wanted
-            for keysym in X11Keysym.keysyms(for: character, style: .mac) {
+            for keysym in X11Keysym.keysyms(for: character, style: style) {
                 strokes.append(Stroke(keysym: keysym, keyCode: key?.keyCode, isDown: true))
                 strokes.append(Stroke(keysym: keysym, keyCode: key?.keyCode, isDown: false))
             }

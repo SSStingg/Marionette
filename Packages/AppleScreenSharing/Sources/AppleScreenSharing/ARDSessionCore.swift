@@ -508,9 +508,8 @@ final class ARDSessionCore: Sendable, InputSink {
                     ))
                 }
             case .text(let text):
-                for keysym in text.flatMap({ X11Keysym.keysyms(for: $0, style: keyStyle) }) {
-                    messages.append(keyMessage(keysym: keysym, isDown: true, &shared))
-                    messages.append(keyMessage(keysym: keysym, isDown: false, &shared))
+                for stroke in MacTyping.strokes(for: text, layout: nil, style: keyStyle, held: shared.keysDown.values.map(\.keysym)) {
+                    messages.append(keyMessage(keysym: stroke.keysym, isDown: stroke.isDown, &shared))
                 }
             case .pointer(let pointer):
                 guard pointer.layoutGeneration == shared.layout.generation,

@@ -363,9 +363,23 @@ private func until(_ what: String, timeout: Duration = .seconds(5), _ condition:
         let server = transport.latest
         // A decomposed é is composed first; the heart's variation selector goes as a key of its own.
         session.input.send(.text("He\u{301}❤️"))
-        await until("the text") { server.recorded.withLock { $0.keys.count >= 8 } }
+        await until("the text") { server.recorded.withLock { $0.keys.count >= 10 } }
         #expect(server.recorded.withLock { $0.keys }.map { "\(String($0.keysym, radix: 16)):\($0.isDown)" } == [
-            "48:true", "48:false", "e9:true", "e9:false", "1002764:true", "1002764:false", "100fe0f:true", "100fe0f:false",
+            "ffe1:true", "48:true", "48:false", "ffe1:false", "e9:true", "e9:false", "1002764:true", "1002764:false", "100fe0f:true", "100fe0f:false",
+        ])
+        await session.disconnect()
+    }
+
+    /// The server may press a Shift of its own for a capital that comes without one, and forget it.
+    @Test func capitalsAreTypedWithShift() async throws {
+        let transport = ScriptedTransport()
+        let session = try await connect(transport)
+        let server = transport.latest
+        session.input.send(.text("aBC1!"))
+        await until("the text") { server.recorded.withLock { $0.keys.count >= 12 } }
+        #expect(server.recorded.withLock { $0.keys }.map { "\(String($0.keysym, radix: 16)):\($0.isDown)" } == [
+            "61:true", "61:false", "ffe1:true", "42:true", "42:false", "43:true", "43:false", "ffe1:false",
+            "31:true", "31:false", "21:true", "21:false",
         ])
         await session.disconnect()
     }
