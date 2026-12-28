@@ -376,9 +376,12 @@ import Testing
         #expect(model.uiState.isControlsHandleVisible)
         try await waitUntil { !model.uiState.isControlsHandleVisible }
 
-        // A mouse or trackpad does not: with one attached, nothing needs to be on screen.
+        // A mouse or trackpad does so at the top edge only: with one attached, nothing needs to be on
+        // screen.
         model.pointerMoved(to: ViewPoint(x: 50, y: 50))
         #expect(!model.uiState.isControlsHandleVisible)
+        model.pointerMoved(to: ViewPoint(x: 50, y: 0))
+        #expect(model.uiState.isControlsHandleVisible)
 
         model.setControlsCollapsed(false)
         #expect(model.uiState.isControlsHandleVisible)

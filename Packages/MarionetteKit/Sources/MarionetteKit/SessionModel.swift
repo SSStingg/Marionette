@@ -1902,8 +1902,13 @@ public final class SessionModel: Identifiable {
 
     /// The system pointer moved over the remote display (hover, or a drag with buttons held).
     public func pointerMoved(to location: ViewPoint) {
+        // Someone at a mouse may never touch the screen.
+        if !uiState.showsToolbar, location.y <= Self.topEdge { showControlsHandle() }
         interact(relative: false) { pointerInterpreter.move(to: location, context: &$0) }
     }
+
+    /// How close to the top of the view, in points, a pointer pushed against that edge ends up.
+    private static let topEdge = 2.0
 
     /// The complete set of mouse buttons now held.
     public func pointerButtons(_ buttons: PointerButtons, at location: ViewPoint) {
