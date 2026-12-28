@@ -267,6 +267,8 @@ final class ScriptedMac: Sendable {
         /// Configurations from this one on (counted from 0) are laid out without
         /// `.onVirtualDisplay`, as at the Login Window after a logout.
         var physicalFromConfiguration = Int.max
+        /// A display the Mac lists ahead of the session's own, which no stream carries.
+        var otherDisplay: VirtualDisplayMode?
         /// Send pictures and reports once a stream of the session's own displays runs.
         var sendsMedia = true
         /// Picture legs, by index, that never send anything.
@@ -1243,7 +1245,12 @@ extension ScriptedMac {
 
     /// Sends a layout of the displays now made, with these flags.
     func sendLayout(flags: DisplayLayout.Flags) {
-        send(Self.layout(media.withLock { $0.screens }, flags: flags, firstID: media.withLock { $0.nextScreenID }))
+        sendLayout(flags: flags, otherDisplay: options.highPerformance.otherDisplay)
+    }
+
+    func sendLayout(flags: DisplayLayout.Flags, otherDisplay: VirtualDisplayMode?) {
+        let (screens, firstID) = media.withLock { ($0.screens, $0.nextScreenID) }
+        send(Self.layout(screens, flags: flags, firstID: firstID, otherDisplay: otherDisplay))
     }
 
     /// Names the media ports, as the Mac does once a configuration has taken effect.
@@ -1284,7 +1291,10 @@ extension ScriptedMac {
         return update(rectangles: [(0, 0, 0, 0, Encoding.appleMediaStream.rawValue, rectangle.data)])
     }
 
-    private static func layout(_ modes: [VirtualDisplayMode], flags: DisplayLayout.Flags, firstID: UInt32) -> Data {
+    private static func layout(
+        _ own: [VirtualDisplayMode], flags: DisplayLayout.Flags, firstID: UInt32, otherDisplay: VirtualDisplayMode?
+    ) -> Data {
+        let modes = own + (otherDisplay.map { [$0] } ?? [])
         var payload = WireWriter()
         payload.u16(1)
         payload.u16(UInt16(clamping: modes.reduce(0) { $0 + Int($1.pointWidth) }))
@@ -1296,17 +1306,23 @@ extension ScriptedMac {
         payload.u16(UInt16(modes.count))
         var pointLeft = 0
         var pixelLeft = 0
+        var screens: [Data] = []
         for (index, mode) in modes.enumerated() {
+            let isOwn = index < own.count
+            var payload = WireWriter()
             payload.f64(Double(mode.pixelWidth) / Double(mode.pointWidth))
             payload.f64(1)
-            payload.u32(firstID + UInt32(index))
+            payload.u32(isOwn ? firstID + UInt32(index) : 99)
             for edge in [0, pointLeft, Int(mode.pointHeight), pointLeft + Int(mode.pointWidth)] { payload.i16(Int16(clamping: edge)) }
             for edge in [0, pixelLeft, Int(mode.pixelHeight), pixelLeft + Int(mode.pixelWidth)] { payload.i16(Int16(clamping: edge)) }
-            payload.u32((index == 0 ? DisplayLayout.Screen.Flags.main : []).union(.dynamicVirtual).rawValue)
+            payload.u32((index == 0 ? DisplayLayout.Screen.Flags.main : []).union(isOwn ? .dynamicVirtual : []).rawValue)
             payload.zeros(16)
+            // The other display is placed beside the session's, and listed ahead of them.
+            screens.insert(payload.data, at: isOwn ? screens.count : 0)
             pointLeft += Int(mode.pointWidth)
             pixelLeft += Int(mode.pixelWidth)
         }
+        for screen in screens { payload.bytes(screen) }
         var body = WireWriter()
         body.u16(UInt16(payload.data.count))
         body.bytes(payload.data)

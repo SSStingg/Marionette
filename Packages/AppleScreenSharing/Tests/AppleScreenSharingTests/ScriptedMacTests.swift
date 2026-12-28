@@ -1492,6 +1492,33 @@ private func expected(width: Int, height: Int, generation: (Int, Int) -> Int = {
         await session.disconnect()
     }
 
+    /// A Mac may list a display besides the session's own, such as one a display utility made.
+    @Test func displaysWithoutAStreamAreLeftOut() async throws {
+        let transport = Self.transport { $0.otherDisplay = Self.mode(Self.size(400, 300)) }
+        let session = try await Self.backend.connect(Self.request(transport))
+        #expect(session.layout.displays.map(\.pixelSize) == [PixelSize(width: 320, height: 200)])
+        #expect(session.layout.displays.allSatisfy { $0.state == .live })
+        await session.disconnect()
+    }
+
+    /// The Mac sends no picture for a change on another display, which would show this one again.
+    @Test func aDisplayWithoutAStreamComesAndGoesUnnoticed() async throws {
+        let transport = Self.transport()
+        let session = try await Self.backend.connect(Self.request(transport))
+        let layout = session.layout
+        #expect(layout.displays.allSatisfy { $0.state == .live })
+        let mac = transport.latest
+        mac.sendLayout(flags: [.onVirtualDisplay, .onConsole], otherDisplay: Self.mode(Self.size(400, 300)))
+        // A layout that says something else as well shows that the one before it has been read.
+        var events = session.events().makeAsyncIterator()
+        mac.sendLayout(flags: [.onVirtualDisplay, .onConsole, .lockScreen], otherDisplay: nil)
+        while let event = await events.next() {
+            if case .notice(.remoteScreenLocked(true)) = event { break }
+        }
+        #expect(session.layout == layout)
+        await session.disconnect()
+    }
+
     @Test func aResizeWhileAChangeIsOutstandingEndsAtTheNewestSize() async throws {
         let transport = Self.transport { $0.layoutDelay = .milliseconds(200) }
         let session = try await Self.backend.connect(Self.request(transport))

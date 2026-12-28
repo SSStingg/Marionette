@@ -540,7 +540,7 @@ actor ARDEngine {
         core.setOnConsole(newLayout.flags.contains(.onConsole))
 
         // With one screen selected the framebuffer is that screen alone.
-        var screens = newLayout.screens
+        var screens = shownScreens(of: newLayout)
         if mode == .standard {
             // The Mac's main display (the one with the menu bar) first, so that it is "Display 1" and
             // the one shown first. High Performance keeps the Mac's order: its displays are its legs.
@@ -575,7 +575,8 @@ actor ARDEngine {
         }
 
         let geometryChanged = previous.map { old in
-            old.framebufferWidth != newLayout.framebufferWidth || old.framebufferHeight != newLayout.framebufferHeight
+            if mode == .highPerformance { return shownScreens(of: old) != shownScreens(of: newLayout) }
+            return old.framebufferWidth != newLayout.framebufferWidth || old.framebufferHeight != newLayout.framebufferHeight
                 || old.currentScreen != newLayout.currentScreen || old.screens != newLayout.screens
         } ?? true
 
@@ -620,6 +621,15 @@ actor ARDEngine {
             }
             try await offerIfReady()
         }
+    }
+
+    /// The screens of a layout that the session shows: in High Performance its own displays, in the
+    /// order of its legs. A Mac may list others, such as one a display utility made, which no stream
+    /// carries.
+    private func shownScreens(of layout: DisplayLayout) -> [DisplayLayout.Screen] {
+        guard let legs = highPerformance?.offer.videos.count else { return layout.screens }
+        let own = layout.screens.filter { $0.flags.contains(.dynamicVirtual) }
+        return Array((own.count < legs ? layout.screens : own).prefix(legs))
     }
 
     private func publish(_ desktop: DesktopLayout, placements: [DisplayID: DisplayPlacement], legDisplays: [DisplayID]) {
@@ -727,7 +737,7 @@ actor ARDEngine {
               state.portsAnnounced, !state.offerOutstanding, layout.flags.contains(.onVirtualDisplay)
         else { return false }
         let legs = state.offer.videos.count
-        let screens = Array(layout.screens.prefix(legs))
+        let screens = shownScreens(of: layout)
         guard screens.count == legs else { return false }
         // Ports may come before the layout they are for. Without a layout since the request, the
         // one showing is the right one only if it already has the size asked for.
