@@ -108,14 +108,13 @@ import Testing
         #expect(editor.addressProblem != nil)
         editor.address = "alex@studio-mac.local:5901"
         #expect(editor.namePlaceholder == "studio-mac.local")
-        editor.commitAddress()
-        #expect(editor.address == "studio-mac.local")
-        #expect(editor.portText == "5901")
+        editor.commitAddress(of: editor.addresses[0].id)
+        #expect(editor.address == "studio-mac.local:5901")
         #expect(editor.configuration.username == "alex")
         editor.password = "secret"
         editor.portText = "70000"
         #expect(!editor.canSave)
-        editor.portText = "5901"
+        editor.portText = ""
         let saved = try #require(await editor.save())
         #expect(saved.port == 5901)
         #expect(library.items.map(\.configuration.displayName) == ["studio-mac.local"])
@@ -152,6 +151,95 @@ import Testing
         #expect(library.items.count == 1)
     }
 
+    @Test func thereIsAlwaysOneEmptyAddressField() async throws {
+        let (library, _) = try makeLibrary()
+        let editor = library.editorForNewComputer()
+        func texts() -> [String] { editor.addresses.map(\.text) }
+        #expect(texts() == [""])
+        let first = editor.addresses[0].id
+        editor.setAddress("s", of: first)
+        #expect(texts() == ["s", ""])
+        editor.setAddress("studio-mac.local", of: first)
+        editor.setAddress("192.0.2.20", of: editor.addresses[1].id)
+        editor.setAddress("studio.example.com:15900", of: editor.addresses[2].id)
+        #expect(texts() == ["studio-mac.local", "192.0.2.20", "studio.example.com:15900", ""])
+
+        // Emptied, a field is the empty one until it is left. Then it goes, and one follows the rest.
+        let second = editor.addresses[1].id
+        editor.setAddress("", of: second)
+        #expect(texts() == ["studio-mac.local", "", "studio.example.com:15900"])
+        editor.commitAddress(of: second)
+        #expect(texts() == ["studio-mac.local", "studio.example.com:15900", ""])
+        // Leaving the empty one does nothing.
+        editor.commitAddress(of: editor.addresses[2].id)
+        #expect(texts() == ["studio-mac.local", "studio.example.com:15900", ""])
+
+        editor.setAddress("not valid host", of: editor.addresses[2].id)
+        #expect(editor.addressProblem != nil && !editor.canSave)
+        editor.setAddress("STUDIO-MAC.local", of: editor.addresses[2].id)
+        editor.commitAddress(of: first)
+        let saved = try #require(await editor.save())
+        #expect(saved.endpoints.map(\.description) == ["studio-mac.local:5900", "studio.example.com:15900"], "each address once")
+        let again = try #require(library.editor(for: saved.id))
+        #expect(again.addresses.map(\.text) == ["studio-mac.local", "studio.example.com:15900", ""])
+        #expect(!again.hasChanges)
+    }
+
+    /// The port a router forwards is not the one the computer has at home.
+    @Test func aPortTypedWithAnAddressIsThatAddresssOwn() async throws {
+        let (library, _) = try makeLibrary()
+        func save(_ addresses: [String], port: String = "") async throws -> [String] {
+            let editor = library.editorForNewComputer()
+            editor.portText = port
+            for address in addresses {
+                let field = try #require(editor.addresses.last)
+                editor.setAddress(address, of: field.id)
+                editor.commitAddress(of: field.id)
+            }
+            let saved = try #require(await editor.save())
+            let again = try #require(library.editor(for: saved.id))
+            #expect(!again.hasChanges, "\(addresses)")
+            #expect(again.addresses.map(\.text).dropLast() == addresses[...], "\(addresses)")
+            return saved.endpoints.map(\.description)
+        }
+        #expect(try await save(["home.example.com:15900", "studio.local"]) == ["home.example.com:15900", "studio.local:5900"])
+        #expect(try await save(["studio.local", "home.example.com:15900"]) == ["studio.local:5900", "home.example.com:15900"])
+        #expect(try await save(["studio.local", "home.example.com:15900"], port: "5901") == ["studio.local:5901", "home.example.com:15900"])
+        #expect(try await save(["studio.local", "vpn.example.com"], port: "5901") == ["studio.local:5901", "vpn.example.com:5901"])
+    }
+
+    /// A computer that keeps one of its addresses is the same computer.
+    @Test func thePasswordStaysWithTheComputerAsItsAddressesChange() async throws {
+        let (library, secrets) = try makeLibrary()
+        let editor = library.editorForNewComputer()
+        editor.address = "studio-mac.local"
+        editor.password = "secret"
+        let id = try #require(await editor.save()).id
+        func change(_ change: (ComputerEditorModel) -> Void) async throws -> ComputerConfiguration {
+            let editor = try #require(library.editor(for: id))
+            change(editor)
+            return try #require(await editor.save())
+        }
+        _ = try await change { $0.setAddress("192.0.2.20", of: $0.addresses[1].id) }
+        let moved = try await change {
+            $0.address = ""
+            $0.commitAddress(of: $0.addresses[0].id)
+        }
+        #expect(moved.host == "192.0.2.20" && moved.otherAddresses.isEmpty)
+        #expect(try secrets.secret(for: .remoteDesktopPassword(for: moved)) == "secret")
+        for place in moved.places { #expect(try secrets.secret(for: .remoteDesktopPassword(for: place)) == "secret") }
+        let other = try await change { $0.address = "another.local" }
+        #expect(try secrets.secret(for: .remoteDesktopPassword(for: other)) == nil)
+        #expect(try secrets.secret(for: .remoteDesktopPassword(for: moved)) == nil, "nor left behind")
+    }
+
+    @Test func aComputerSavedBeforeItCouldHaveSeveralAddressesStillLoads() throws {
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ComputerConfiguration(host: "studio-mac.local"))) as? [String: Any])
+        for key in ["alternatives", "secretAddress"] { fields[key] = nil }
+        let loaded = try JSONDecoder().decode(ComputerConfiguration.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(loaded.endpoints == [Endpoint(host: "studio-mac.local", port: 5900)])
+    }
+
     @Test func tunnelDisablesHighPerformanceAudioAndAFittedDisplay() throws {
         let (library, _) = try makeLibrary()
         let editor = library.editorForNewComputer()
@@ -180,6 +268,14 @@ import Testing
         let saved = library.save(library.discovered[0])
         #expect(library.discovered.count == 3)
         #expect(library.items.first { $0.id == saved.id }?.isOnline == true)
+        // Its name on the network need not be the first of its addresses.
+        let found = library.discovered[0]
+        let editor = library.editorForNewComputer()
+        editor.address = "192.0.2.20"
+        editor.setAddress(found.host, of: editor.addresses[1].id)
+        let typed = try #require(await editor.save())
+        #expect(library.discovered.count == 2)
+        #expect(library.items.first { $0.id == typed.id }?.isOnline == true)
         library.stopDiscovery()
         #expect(library.discoveryState == .idle)
         #expect(library.items.first?.isOnline == false)

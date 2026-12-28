@@ -38,6 +38,18 @@ public struct ComputerConfiguration: Sendable, Hashable, Codable, Identifiable {
         public init() {}
     }
 
+    /// Another way to the computer: over a VPN or the internet, say.
+    public struct Address: Sendable, Hashable, Codable {
+        public var host: String
+        /// `nil` means the computer's ``ComputerConfiguration/port``.
+        public var port: UInt16?
+
+        public init(host: String, port: UInt16? = nil) {
+            self.host = host
+            self.port = port
+        }
+    }
+
     public var id: UUID
     /// Display name. Empty means "use the address".
     public var name: String
@@ -61,6 +73,24 @@ public struct ComputerConfiguration: Sendable, Hashable, Codable, Identifiable {
     private var retina: Bool?
     private var secondDisplay: Bool?
     private var passwordStorage: SecretProtection?
+    private var alternatives: [Address]?
+    private var portInAddress: Bool?
+
+    /// ``port`` was typed with the first address and is that address's alone.
+    var hasPortInAddress: Bool {
+        get { portInAddress ?? false }
+        set { portInAddress = newValue ? true : nil }
+    }
+
+    /// Where else the computer can be, besides ``host``.
+    public var otherAddresses: [Address] {
+        get { alternatives ?? [] }
+        set { alternatives = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// The address the computer's secrets are filed under (see ``SecretKey/route``), when that is not
+    /// its first any more. They are the computer's, wherever it is reached.
+    var secretAddress: Address?
 
     /// How the computer's saved passwords are kept (the remote-desktop one and its SSH ones), and
     /// the marks kept beside them. Never in iCloud Keychain, since the computer is not either.
@@ -153,6 +183,44 @@ public struct ComputerConfiguration: Sendable, Hashable, Codable, Identifiable {
         Endpoint(host: host, port: port ?? 5900)
     }
 
+    public var endpoints: [Endpoint] {
+        [endpoint] + otherAddresses.map { Endpoint(host: $0.host, port: $0.port ?? endpoint.port) }
+    }
+
+    /// The computer at each of its addresses, one at a time.
+    var places: [ComputerConfiguration] { endpoints.map(at) }
+
+    func at(_ endpoint: Endpoint) -> ComputerConfiguration {
+        var place = self
+        if tunnelServerIsComputer { place.tunnel.host = "" }
+        place.otherAddresses = []
+        place.secretAddress = asFiled.address
+        place.host = endpoint.host
+        place.port = endpoint.port
+        return place
+    }
+
+    private var address: Address { Address(host: host, port: port) }
+
+    /// The computer at the address its secrets are filed under.
+    var asFiled: ComputerConfiguration {
+        guard let secretAddress else { return self }
+        var filed = self
+        filed.host = secretAddress.host
+        filed.port = secretAddress.port
+        filed.secretAddress = nil
+        return filed
+    }
+
+    /// Files the secrets where `previous`, the same computer before a change, has them. One that has
+    /// none of the addresses it had may be another machine, and has no secrets yet.
+    mutating func keepSecrets(of previous: ComputerConfiguration) {
+        func names(_ computer: ComputerConfiguration) -> Set<String> { Set(computer.endpoints.map(Self.route)) }
+        let filed = previous.asFiled
+        let isSame = !names(self).isDisjoint(with: names(previous))
+        secretAddress = isSame && Self.route(to: filed.endpoint) != Self.route(to: endpoint) ? filed.address : nil
+    }
+
     /// The SSH server the tunnel goes through: its own address, or the computer itself.
     public var tunnelServer: Endpoint {
         let host = tunnel.host.trimmingCharacters(in: .whitespaces)
@@ -161,7 +229,8 @@ public struct ComputerConfiguration: Sendable, Hashable, Codable, Identifiable {
 
     /// Whether the tunnel's SSH server is the computer itself rather than a machine in front of it.
     public var tunnelServerIsComputer: Bool {
-        tunnelServer.host.caseInsensitiveCompare(host) == .orderedSame
+        let server = tunnelServer.host
+        return endpoints.contains { $0.host.caseInsensitiveCompare(server) == .orderedSame }
     }
 
     /// The account for the tunnel's SSH server: its own, or the computer's.

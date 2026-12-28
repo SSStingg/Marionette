@@ -233,6 +233,23 @@ private final class CoalescingSOCKSProxy: Sendable {
         await linkLocal.close()
     }
 
+    /// What finds out that the computer answers is also what the session goes on with.
+    @Test func anOpenConnectionBecomesTheFirstStream() async throws {
+        let server = try await GreetingServer()
+        let peer = Endpoint(host: "127.0.0.1", port: server.port)
+        let opened = try await TCPByteStream.connect(to: peer)
+        let roundTrip = try #require(await opened.handshakeRoundTrip())
+        #expect(roundTrip >= .zero && roundTrip < .seconds(1))
+        let provider = DirectTransportProvider(peer: peer, opened: opened)
+        let first = try await provider.openStream(port: server.port) as? TCPByteStream
+        #expect(first === opened)
+        #expect(provider.connectedPeer == peer)
+        let second = try await provider.openStream(port: server.port) as? TCPByteStream
+        #expect(second !== opened)
+        await first?.close()
+        await second?.close()
+    }
+
     @Test func datagramsGoWhereTheStreamWent() async throws {
         let server = try await GreetingServer()
         let provider = DirectTransportProvider(peer: Endpoint(host: "localhost", port: server.port))

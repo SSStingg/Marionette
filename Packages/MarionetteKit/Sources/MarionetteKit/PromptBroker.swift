@@ -333,8 +333,8 @@ public final class PromptBroker: PromptHandler, FallbackPromptHandler, SecretAcc
     private func secretKey(for context: PromptContext) -> SecretKey {
         switch context {
         case .remoteDesktop: .remoteDesktopPassword(for: computer)
-        case .sshTunnel: .sshPassword(for: computer, server: computer.tunnelServer)
-        case .fileAccess: .sshPassword(for: computer, server: computer.fileAccessTarget.server)
+        case .sshTunnel: .sshPassword(for: computer, server: computer.asFiled.tunnelServer)
+        case .fileAccess: .sshPassword(for: computer, server: computer.asFiled.fileAccessTarget.server)
         }
     }
 }

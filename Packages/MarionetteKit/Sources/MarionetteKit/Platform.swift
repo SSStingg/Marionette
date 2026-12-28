@@ -72,9 +72,9 @@ public struct SecretKey: Sendable, Hashable {
     /// Set for secrets that belong to the app rather than to one computer (SSH keys and their
     /// passphrases): the item's name. `computerID` is then ``appWideID``.
     public var name: String?
-    /// Where the secret may be sent: the address, port and route it was saved for (see
-    /// ``remoteDesktopPassword(for:)``). A password saved for one address is never offered to
-    /// another, so editing a computer's address does not send its password to the new one.
+    /// The address, port and route the secret was saved for (see ``remoteDesktopPassword(for:)``). It is
+    /// the computer's at each of its addresses, for as long as one that it had remains. Replacing them
+    /// all may make it another machine, which is not sent the old one's password.
     /// `nil` only for secrets saved before passwords were filed this way.
     public var route: String?
 
@@ -98,10 +98,10 @@ public struct SecretKey: Sendable, Hashable {
         self.name = name
     }
 
-    /// The remote-desktop password of a computer at its current address: host, port, and the SSH
+    /// The remote-desktop password of a computer, filed by an address: host, port, and the SSH
     /// server it travels through, if any (a name can mean another machine from there).
     public static func remoteDesktopPassword(for computer: ComputerConfiguration) -> SecretKey {
-        SecretKey(computerID: computer.id, kind: .remoteDesktopPassword, route: computer.remoteDesktopRoute)
+        SecretKey(computerID: computer.id, kind: .remoteDesktopPassword, route: computer.asFiled.remoteDesktopRoute)
     }
 
     /// The password of an SSH account on `server`, for a tunnel or for file access.
@@ -111,12 +111,12 @@ public struct SecretKey: Sendable, Hashable {
 
     /// The mark that the computer at its current address proved its identity.
     public static func provenIdentity(for computer: ComputerConfiguration) -> SecretKey {
-        SecretKey(computerID: computer.id, kind: .provenIdentity, route: computer.remoteDesktopRoute)
+        SecretKey(computerID: computer.id, kind: .provenIdentity, route: computer.asFiled.remoteDesktopRoute)
     }
 
     /// The mark that the computer's sessions at its current address were encrypted.
     public static func encryptedBefore(for computer: ComputerConfiguration) -> SecretKey {
-        SecretKey(computerID: computer.id, kind: .encryptedBefore, route: computer.remoteDesktopRoute)
+        SecretKey(computerID: computer.id, kind: .encryptedBefore, route: computer.asFiled.remoteDesktopRoute)
     }
 
     /// The `computerID` of app-wide secrets.
@@ -145,7 +145,8 @@ extension ComputerConfiguration {
     /// The SSH servers this computer's SSH passwords are for: the tunnel's, and the computer's own
     /// for file access (the same server when the tunnel ends at the computer).
     var sshServers: [Endpoint] {
-        let servers = [tunnelServer, fileAccessTarget.server]
+        let filed = asFiled
+        let servers = [filed.tunnelServer, filed.fileAccessTarget.server]
         return servers[0] == servers[1] ? [servers[0]] : servers
     }
 }

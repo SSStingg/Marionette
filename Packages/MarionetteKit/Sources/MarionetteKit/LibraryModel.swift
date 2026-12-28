@@ -59,8 +59,12 @@ public final class LibraryModel {
     public var items: [Item] {
         let onlineHosts = Set(found.map { $0.host.lowercased() })
         return records.map {
-            Item(record: $0, isOnline: onlineHosts.contains($0.configuration.host.lowercased()), isActive: activeComputerIDs.contains($0.id))
+            Item(record: $0, isOnline: !onlineHosts.isDisjoint(with: Self.hosts(of: $0)), isActive: activeComputerIDs.contains($0.id))
         }
+    }
+
+    private static func hosts(of record: ComputerRecord) -> [String] {
+        record.configuration.endpoints.map { $0.host.lowercased() }
     }
 
     public var isEmpty: Bool { records.isEmpty }
@@ -83,6 +87,7 @@ public final class LibraryModel {
     public func duplicate(_ id: UUID) {
         guard var copy = repository.record(id: id)?.configuration else { return }
         copy.id = UUID()
+        copy.secretAddress = nil
         copy.name = String(localized: "\(copy.displayName) Copy", bundle: #bundle)
         repository.save(copy, now: clock.now)
         reload()
@@ -136,7 +141,7 @@ public final class LibraryModel {
 
     /// Machines on the network that are not saved yet.
     public var discovered: [DiscoveredComputer] {
-        let savedHosts = Set(records.map { $0.configuration.host.lowercased() })
+        let savedHosts = Set(records.flatMap(Self.hosts))
         return found.filter { !savedHosts.contains($0.host.lowercased()) }
     }
 

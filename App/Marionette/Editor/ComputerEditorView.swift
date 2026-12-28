@@ -29,7 +29,7 @@ struct ComputerEditorView: View {
     @FocusState private var focus: Field?
 
     private enum Field: Hashable {
-        case address
+        case address(ComputerEditorModel.AddressField.ID)
         case password
         case tunnelPassword
     }
@@ -90,7 +90,8 @@ struct ComputerEditorView: View {
             .sheet(isPresented: $showsSSHKeys, onDismiss: reloadKeys) {
                 SSHKeysView(store: sshKeys, hostKeys: hostKeys, owner: model.owner)
             }
-            .onChange(of: focus) { _, field in
+            .onChange(of: focus) { previous, field in
+                if case .address(let id) = previous { model.commitAddress(of: id) }
                 // A password only the owner can read is shown once they agree to it; both are
                 // unlocked by one agreement.
                 if field == .password && model.isPasswordLocked || field == .tunnelPassword && model.isTunnelPasswordLocked {
@@ -103,32 +104,37 @@ struct ComputerEditorView: View {
             ownerCheck = model.owner.check()
             reloadKeys()
             showsTunnel = model.isTunnelEnabled
-            if model.isNew && model.address.isEmpty { focus = .address }
+            if model.isNew && model.address.isEmpty { focus = .address(model.addresses[0].id) }
         }
     }
 
     // MARK: Sections
 
+    @ViewBuilder
     private var basics: some View {
         Section {
-            FieldRow("Address") {
-                TextField("Address", text: $model.address, prompt: Text("Host name or IP Address"))
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: .address)
-                    .onSubmit { model.commitAddress() }
-                    .accessibilityIdentifier("address")
-            }
-            FieldRow("Name") {
-                TextField("Name", text: $model.configuration.name, prompt: Text(model.namePlaceholder))
-                    .accessibilityIdentifier("name")
+            ForEach(Array(model.addresses.enumerated()), id: \.element.id) { index, field in
+                TextField(
+                    "Address", text: Binding(get: { field.text }, set: { model.setAddress($0, of: field.id) }),
+                    prompt: Text("Host name or IP Address")
+                )
+                .textContentType(.URL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .address(field.id))
+                .accessibilityIdentifier(index == 0 ? "address" : "address-\(index + 1)")
             }
         } footer: {
             if let problem = model.addressProblem {
                 Label(problem, systemImage: "exclamationmark.circle")
                     .foregroundStyle(Color.errorText)
+            }
+        }
+        Section {
+            FieldRow("Name") {
+                TextField("Name", text: $model.configuration.name, prompt: Text(model.namePlaceholder))
+                    .accessibilityIdentifier("name")
             }
         }
     }

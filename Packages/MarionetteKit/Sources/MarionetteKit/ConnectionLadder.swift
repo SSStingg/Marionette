@@ -56,6 +56,16 @@ public protocol TransportFactory: Sendable {
         prompts: any PromptHandler
     ) async throws(ConnectionFailure) -> PreparedTransport
 
+    /// Dials `computer` at its address, to find out whether it answers there and how quickly.
+    func reach(_ computer: ComputerConfiguration) async throws(ConnectionFailure) -> ReachedAddress
+
+    /// As ``makeTransport(for:prompts:)``, going on with the connection that ``reach(_:)`` opened.
+    func makeTransport(
+        for computer: ComputerConfiguration,
+        over stream: (any ByteStream)?,
+        prompts: any PromptHandler
+    ) async throws(ConnectionFailure) -> PreparedTransport
+
     /// What SSH connections outside the tunnel (signing in for file access) are made with. `nil`
     /// where there is no SSH.
     var ssh: SSHServices? { get }
@@ -63,6 +73,16 @@ public protocol TransportFactory: Sendable {
 
 extension TransportFactory {
     public var ssh: SSHServices? { nil }
+
+    public func reach(_ computer: ComputerConfiguration) async throws(ConnectionFailure) -> ReachedAddress { ReachedAddress() }
+
+    public func makeTransport(
+        for computer: ComputerConfiguration,
+        over stream: (any ByteStream)?,
+        prompts: any PromptHandler
+    ) async throws(ConnectionFailure) -> PreparedTransport {
+        try await makeTransport(for: computer, prompts: prompts)
+    }
 }
 
 /// Hands out ``SimulatedTransport``s that only record whether the path is tunnelled. There is no
@@ -97,15 +117,43 @@ public struct LiveTransportFactory: TransportFactory {
         services = ssh
     }
 
+    public func reach(_ computer: ComputerConfiguration) async throws(ConnectionFailure) -> ReachedAddress {
+        // Behind an SSH server of its own the computer cannot be dialled from here.
+        guard !Self.isSimulated(computer), !computer.tunnel.isEnabled || computer.tunnelServerIsComputer else { return ReachedAddress() }
+        let endpoint = computer.tunnel.isEnabled ? computer.tunnelServer : computer.endpoint
+        do {
+            let stream = try await TCPByteStream.connect(to: endpoint)
+            let latency = await stream.handshakeRoundTrip()
+            return ReachedAddress(latency: latency, stream: computer.tunnel.isEnabled ? nil : stream)
+        } catch TransportError.localNetworkDenied {
+            throw .localNetworkDenied
+        } catch {
+            guard computer.tunnel.isEnabled else { throw .unreachable(host: endpoint.host, detail: "") }
+            throw SSHConnectionError.unreachable(error as? TransportError ?? .closed).tunnelFailure(server: endpoint)
+        }
+    }
+
     public func makeTransport(
         for computer: ComputerConfiguration,
         prompts: any PromptHandler
     ) async throws(ConnectionFailure) -> PreparedTransport {
-        if computer.isDemo || computer.backendID == BackendID.simulated {
+        try await makeTransport(for: computer, over: nil, prompts: prompts)
+    }
+
+    private static func isSimulated(_ computer: ComputerConfiguration) -> Bool {
+        computer.isDemo || computer.backendID == BackendID.simulated
+    }
+
+    public func makeTransport(
+        for computer: ComputerConfiguration,
+        over stream: (any ByteStream)?,
+        prompts: any PromptHandler
+    ) async throws(ConnectionFailure) -> PreparedTransport {
+        if Self.isSimulated(computer) {
             return PreparedTransport(provider: SimulatedTransport(peer: computer.endpoint, isTunnelled: computer.tunnel.isEnabled))
         }
         guard computer.tunnel.isEnabled else {
-            return PreparedTransport(provider: DirectTransportProvider(peer: computer.endpoint))
+            return PreparedTransport(provider: DirectTransportProvider(peer: computer.endpoint, opened: stream as? TCPByteStream))
         }
         let target = computer.tunnelTarget
         let handle: any SSHSessionHandle
@@ -155,6 +203,8 @@ public struct ConnectionLadder: Sendable {
 
     public struct Outcome: Sendable {
         public var session: any RemoteSession
+        /// The computer at the address it was reached at.
+        public var computer: ComputerConfiguration
         public var step: Step
         public var fallbacks: [Fallback]
         /// The rung speaks the computer's own protocol. One that does not (plain VNC for a Mac) is
@@ -235,7 +285,29 @@ public struct ConnectionLadder: Sendable {
         }
     }
 
-    /// Connects on the first rung that works.
+    /// Whether a failure at one address is about that address, or what answered there, rather than
+    /// about the computer or the user's sign-in.
+    static func mayWorkElsewhere(_ failure: ConnectionFailure, for computer: ComputerConfiguration) -> Bool {
+        switch failure {
+        case .timedOut(let phase):
+            // After that the computer has let the user in, or asked someone to.
+            phase == .openingTunnel || phase == .reachingHost || phase == .negotiating
+        case .unreachable, .localNetworkDenied, .unsupportedServer, .otherProtocol, .protocolViolation,
+             .serverNotAuthenticated, .identityUnverifiable, .notEncrypted:
+            true
+        case .modeUnavailable(_, let reason):
+            // The media's path, which another address changes.
+            reason == .mediaBlocked || reason == .unreliableNetwork
+        case .tunnelFailed:
+            // An SSH server in front of the computer is on the way to every address.
+            computer.tunnelServerIsComputer
+        case .authenticationFailed, .permissionDenied, .hostKeyRejected, .busy, .cancelled:
+            false
+        }
+    }
+
+    /// Connects at the best of the computer's addresses (``AddressRace``), on the first rung that
+    /// works there.
     ///
     /// With `options.requiresServerAuthentication` (a computer that has proved its identity
     /// before), only the computer's own back end is tried, and it must prove the computer's
@@ -244,10 +316,44 @@ public struct ConnectionLadder: Sendable {
     /// `isFirstContact`: the computer has never been connected to, so nothing has shown it to be a
     /// Mac. If its first words then say it is not one, it is a VNC server, and the VNC rung is its
     /// own protocol rather than a fallback: it gets the saved credentials.
+    /// `isReconnecting`: a refusal at one address does not count while another could not be reached,
+    /// so that it is tried again.
     public func connect(
         to computer: ComputerConfiguration,
         options: SessionOptions,
         isFirstContact: Bool = false,
+        isReconnecting: Bool = false,
+        prompts: any PromptHandler,
+        progress: @escaping @Sendable (ConnectionPhase) -> Void
+    ) async throws(ConnectionFailure) -> Outcome {
+        let places = computer.places
+        guard places.count > 1 else {
+            return try await connect(at: computer, over: nil, options: options, isFirstContact: isFirstContact, prompts: prompts, progress: progress)
+        }
+        progress(computer.tunnel.isEnabled ? .openingTunnel : .reachingHost)
+        var race = AddressRace(places, isReconnecting: isReconnecting, transports: transports)
+        defer { race.stop() }
+        var refusal: ConnectionFailure?
+        while let (place, stream) = await race.next() {
+            do throws(ConnectionFailure) {
+                return try await connect(at: place, over: stream, options: options, isFirstContact: isFirstContact, prompts: prompts, progress: progress)
+            } catch {
+                guard Self.mayWorkElsewhere(error, for: computer) else { throw error }
+                refusal = refusal ?? error
+            }
+        }
+        if Task.isCancelled { throw .cancelled }
+        if let refusal, !(isReconnecting && race.isIncomplete) { throw refusal }
+        if race.failures.contains(.localNetworkDenied) { throw .localNetworkDenied }
+        if computer.tunnel.isEnabled, let failure = race.failures.first { throw failure }
+        throw .unreachable(host: computer.displayName, detail: "")
+    }
+
+    private func connect(
+        at computer: ComputerConfiguration,
+        over stream: (any ByteStream)?,
+        options: SessionOptions,
+        isFirstContact: Bool,
         prompts: any PromptHandler,
         progress: @escaping @Sendable (ConnectionPhase) -> Void
     ) async throws(ConnectionFailure) -> Outcome {
@@ -261,7 +367,7 @@ public struct ConnectionLadder: Sendable {
             throw .unsupportedServer(detail: String(localized: "This version of Marionette can’t connect to this kind of computer.", bundle: #bundle))
         }
         if computer.tunnel.isEnabled { progress(.openingTunnel) }
-        let transport = try await transports.makeTransport(for: computer, prompts: prompts)
+        let transport = try await transports.makeTransport(for: computer, over: stream, prompts: prompts)
         var fallbacks: [Fallback] = []
         // Back ends that found the computer speaks another protocol: their other rungs are skipped.
         var otherProtocolBackends: Set<String> = []
@@ -292,7 +398,7 @@ public struct ConnectionLadder: Sendable {
                     await session.disconnect()
                     throw ConnectionFailure.notEncrypted(detail: String(localized: "The session would not be encrypted.", bundle: #bundle))
                 }
-                return Outcome(session: session, step: step, fallbacks: fallbacks, usesOwnProtocol: isOwn, ssh: transport.ssh)
+                return Outcome(session: session, computer: computer, step: step, fallbacks: fallbacks, usesOwnProtocol: isOwn, ssh: transport.ssh)
             } catch {
                 if case .otherProtocol = error { otherProtocolBackends.insert(step.backendID) }
                 let next = steps[(index + 1)...].first(where: remains)

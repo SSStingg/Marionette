@@ -423,6 +423,20 @@ import Testing
         model.disconnect()
     }
 
+    @Test func filesAreReachedAtTheSessionsAddressWithTheAccountJustUsed() async throws {
+        var fixture = try Fixture(savePassword: false)
+        fixture.computer.username = "old"
+        fixture.computer.otherAddresses = [.init(host: "vpn.example.com")]
+        let model = fixture.makeModel()
+        model.start()
+        try await waitUntil { model.prompts.pending != nil }
+        model.prompts.reply(.credentials(username: "demo", password: "demo"), remember: true)
+        try await waitUntil { model.phase == .connected }
+        #expect(model.files.computer?.username == "demo")
+        #expect(model.files.computer?.host == "test.local" && model.files.computer?.otherAddresses.isEmpty == true)
+        model.disconnect()
+    }
+
     @Test func aComputerFoundOnTheNetworkIsLeftOutWhenTheUserDoesNotKeepIt() async throws {
         var fixture = try Fixture(savePassword: false)
         fixture.computer = ComputerConfiguration(name: "Found Mac", host: "found.local")

@@ -3,6 +3,7 @@
 
 public import Foundation
 import Observation
+import RemoteDesktopCore
 
 /// The add/edit form's state. Works on a copy; nothing is stored until ``save()``.
 @MainActor
@@ -11,9 +12,18 @@ public final class ComputerEditorModel: Identifiable {
     public let id = UUID()
     public let isNew: Bool
     public var configuration: ComputerConfiguration
-    /// The address exactly as typed; split into host, port and user name when saved or committed.
-    public var address: String
-    /// Port as text so the field can be empty ("default").
+    /// One of the computer's addresses, exactly as typed; split into host, port and user name when
+    /// saved or committed.
+    public struct AddressField: Identifiable, Sendable, Hashable {
+        public let id = UUID()
+        public fileprivate(set) var text = ""
+
+        var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
+    }
+
+    /// The addresses, and one empty field to type another in.
+    public private(set) var addresses: [AddressField]
+    /// The port of the addresses that name none, as text so the field can be empty ("default").
     public var portText: String
     public var tunnelPortText: String
     public var password: String
@@ -60,12 +70,15 @@ public final class ComputerEditorModel: Identifiable {
         self.clock = clock
         self.owner = owner
         self.onSave = onSave
-        address = configuration.host
-        portText = configuration.port.map(String.init) ?? ""
+        let sharedPort = configuration.hasPortInAddress ? nil : configuration.port
+        var fields = configuration.endpoints.map { AddressField(text: $0.port == sharedPort ?? 5900 ? $0.host : $0.description) }
+        if !configuration.host.isEmpty { fields.append(AddressField()) }
+        addresses = fields
+        portText = sharedPort.map(String.init) ?? ""
         tunnelPortText = configuration.tunnel.port == 22 ? "" : String(configuration.tunnel.port)
         secrets.migrateLegacySecrets(of: configuration)
         let (savedPassword, passwordLocked) = Self.load(.remoteDesktopPassword(for: configuration), from: secrets)
-        let (savedTunnelPassword, tunnelPasswordLocked) = Self.load(.sshPassword(for: configuration, server: configuration.tunnelServer), from: secrets)
+        let (savedTunnelPassword, tunnelPasswordLocked) = Self.load(.sshPassword(for: configuration, server: configuration.asFiled.tunnelServer), from: secrets)
         isPasswordLocked = passwordLocked
         isTunnelPasswordLocked = tunnelPasswordLocked
         password = savedPassword
@@ -98,17 +111,26 @@ public final class ComputerEditorModel: Identifiable {
 
     public var title: String { isNew ? String(localized: "New Computer", bundle: #bundle) : configuration.displayName }
 
-    /// The name shown as the placeholder when the Name field is empty.
-    public var namePlaceholder: String {
-        ParsedAddress(address)?.host ?? String(localized: "Optional", bundle: #bundle)
+    /// The first address.
+    public var address: String {
+        get { addresses[0].text }
+        set { setAddress(newValue, of: addresses[0].id) }
     }
 
-    public var isAddressValid: Bool { ParsedAddress(address) != nil }
+    /// The addresses typed in, without the empty field.
+    private var parsedAddresses: [ParsedAddress?] { addresses.filter { !$0.isEmpty }.map { ParsedAddress($0.text) } }
+
+    /// The name shown as the placeholder when the Name field is empty.
+    public var namePlaceholder: String {
+        parsedAddresses.first??.host ?? String(localized: "Optional", bundle: #bundle)
+    }
+
+    private var areAddressesValid: Bool { !parsedAddresses.contains(nil) }
 
     public var isPortValid: Bool { portText.isEmpty || (UInt16(portText) ?? 0) > 0 }
     public var isTunnelPortValid: Bool { tunnelPortText.isEmpty || (UInt16(tunnelPortText) ?? 0) > 0 }
 
-    public var canSave: Bool { isAddressValid && isPortValid && isTunnelPortValid && !isSaving }
+    public var canSave: Bool { !parsedAddresses.isEmpty && areAddressesValid && isPortValid && isTunnelPortValid && !isSaving }
 
     /// Whether a password is saved or typed, the remote-desktop one or the SSH tunnel's, which the
     /// Password Security options apply to.
@@ -120,9 +142,9 @@ public final class ComputerEditorModel: Identifiable {
         resolved() != original || password != originalPassword || tunnelPassword != originalTunnelPassword
     }
 
-    /// Shown under the address field once something invalid has been typed.
+    /// Shown under the address fields once something invalid has been typed.
     public var addressProblem: String? {
-        address.trimmingCharacters(in: .whitespaces).isEmpty || isAddressValid
+        areAddressesValid
             ? nil
             : String(localized: "Enter a host name or IP address.", bundle: #bundle)
     }
@@ -153,7 +175,7 @@ public final class ComputerEditorModel: Identifiable {
             originalPassword = saved
         }
         if isTunnelPasswordLocked {
-            guard let saved = await unlock(.sshPassword(for: original, server: original.tunnelServer)) else { return false }
+            guard let saved = await unlock(.sshPassword(for: original, server: original.asFiled.tunnelServer)) else { return false }
             isTunnelPasswordLocked = false
             if tunnelPassword.isEmpty { tunnelPassword = saved }
             originalTunnelPassword = saved
@@ -161,25 +183,48 @@ public final class ComputerEditorModel: Identifiable {
         return true
     }
 
-    /// Moves a pasted `user@host:port` into the separate fields.
-    public func commitAddress() {
-        guard let parsed = ParsedAddress(address) else { return }
-        address = parsed.host
-        if let port = parsed.port { portText = String(port) }
+    /// Text typed into an address field. There is always one empty field, and never a second: one
+    /// follows the first character typed into it, and goes again when another field is emptied.
+    public func setAddress(_ text: String, of id: AddressField.ID) {
+        guard let index = addresses.firstIndex(where: { $0.id == id }) else { return }
+        addresses[index].text = text
+        if addresses[index].isEmpty {
+            addresses.removeAll { $0.isEmpty && $0.id != id }
+        } else if !addresses.contains(where: \.isEmpty) {
+            addresses.append(AddressField())
+        }
+    }
+
+    /// Editing an address field ended: one left empty goes, unless it is the last. The user name of a
+    /// pasted `user@host:port` moves into its own field; the port is that address's own.
+    public func commitAddress(of id: AddressField.ID) {
+        guard let index = addresses.firstIndex(where: { $0.id == id }) else { return }
+        if addresses[index].isEmpty {
+            guard index < addresses.count - 1 else { return }
+            addresses.remove(at: index)
+            addresses.append(AddressField())
+            return
+        }
+        guard let parsed = ParsedAddress(addresses[index].text) else { return }
+        addresses[index].text = parsed.port.map { Endpoint(host: parsed.host, port: $0).description } ?? parsed.host
         if let username = parsed.username, configuration.username.isEmpty { configuration.username = username }
     }
 
     /// The configuration as it would be saved.
     public func resolved() -> ComputerConfiguration {
         var result = configuration
-        if let parsed = ParsedAddress(address) {
-            result.host = parsed.host
-            result.port = parsed.port ?? UInt16(portText)
-            if let username = parsed.username, result.username.isEmpty { result.username = username }
-        } else {
-            result.host = address.trimmingCharacters(in: .whitespaces)
-            result.port = UInt16(portText)
+        let parsed = parsedAddresses.compactMap(\.self)
+        result.host = parsed.first?.host ?? ""
+        result.port = parsed.first?.port ?? UInt16(portText)
+        result.hasPortInAddress = parsed.first?.port.map { $0 != 5900 } ?? false
+        var known = [ComputerConfiguration.route(to: result.endpoint)] as Set
+        result.otherAddresses = parsed.dropFirst().compactMap { address in
+            let endpoint = Endpoint(host: address.host, port: address.port ?? UInt16(portText) ?? 5900)
+            guard known.insert(ComputerConfiguration.route(to: endpoint)).inserted else { return nil }
+            return ComputerConfiguration.Address(host: endpoint.host, port: endpoint.port == result.endpoint.port ? nil : endpoint.port)
         }
+        if let username = parsed.lazy.compactMap(\.username).first, result.username.isEmpty { result.username = username }
+        result.keepSecrets(of: original)
         result.name = result.name.trimmingCharacters(in: .whitespaces)
         result.username = result.username.trimmingCharacters(in: .whitespaces)
         result.tunnel.port = UInt16(tunnelPortText) ?? 22
@@ -200,11 +245,11 @@ public final class ComputerEditorModel: Identifiable {
         // Nothing can be required on a device without a passcode.
         if owner.check() == .unavailable { result.passwordProtection.requiresUserPresence = false }
         let passwordKey = SecretKey.remoteDesktopPassword(for: result)
-        let tunnelPasswordKey = SecretKey.sshPassword(for: result, server: result.tunnelServer)
+        let tunnelPasswordKey = SecretKey.sshPassword(for: result, server: result.asFiled.tunnelServer)
         let protectionChanged = result.passwordProtection != original.passwordProtection
         // A locked password that stays where it is must be read to be stored the new way.
         let mustUnlock = (passwordKey == .remoteDesktopPassword(for: original) && isPasswordLocked && password.isEmpty)
-            || (tunnelPasswordKey == .sshPassword(for: original, server: original.tunnelServer) && isTunnelPasswordLocked && tunnelPassword.isEmpty)
+            || (tunnelPasswordKey == .sshPassword(for: original, server: original.asFiled.tunnelServer) && isTunnelPasswordLocked && tunnelPassword.isEmpty)
         if protectionChanged, mustUnlock, await !unlockPasswords() {
             problem = String(localized: "Password Security can’t change without unlocking the saved passwords.", bundle: #bundle)
             return nil
@@ -217,7 +262,7 @@ public final class ComputerEditorModel: Identifiable {
         )
         store(
             tunnelPassword, original: originalTunnelPassword,
-            for: tunnelPasswordKey, was: .sshPassword(for: original, server: original.tunnelServer),
+            for: tunnelPasswordKey, was: .sshPassword(for: original, server: original.asFiled.tunnelServer),
             protection: result.passwordProtection, keepsLocked: isTunnelPasswordLocked, rewrite: protectionChanged
         )
         if SecretKey.provenIdentity(for: result) != .provenIdentity(for: original) {

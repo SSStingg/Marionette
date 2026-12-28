@@ -57,6 +57,23 @@ final class LiveConnectionTests: XCTestCase {
         disconnectAndDelete(app, host)
     }
 
+    /// The computer answers only at the second of its addresses, and has its password there too.
+    @MainActor
+    func testSeveralAddresses() throws {
+        let host = try host()
+        let app = launchAndAdd(host) { app in
+            let first = app.textFields["address"]
+            first.tap()
+            first.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: host.address.count) + "192.0.2.1")
+            app.textFields["address-2"].waitToExist().tap()
+            app.textFields["address-2"].typeText(host.address)
+            app.textFields["name"].tap()
+            app.textFields["name"].typeText(host.address)
+        }
+        _ = connect(app, host, expecting: "High Performance")
+        disconnectAndDelete(app, host)
+    }
+
     /// Fit This Device with Retina (the default) on its side: a 2x display that fills the screen
     /// once fitted.
     @MainActor

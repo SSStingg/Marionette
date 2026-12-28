@@ -82,7 +82,7 @@ public final class FileAccessModel {
     @ObservationIgnored private let accountCredentials: () -> (username: String, password: String)?
     @ObservationIgnored private let onSignedIn: () -> Void
 
-    @ObservationIgnored private var computer: ComputerConfiguration?
+    @ObservationIgnored private(set) var computer: ComputerConfiguration?
     /// The session is connected. A connection of this model's own can outlive it (see
     /// ``sessionInterrupted()``).
     @ObservationIgnored private var isSessionConnected = false

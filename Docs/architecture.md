@@ -31,6 +31,9 @@ Each layer depends only on the ones below it.
 - **Connecting is a ladder of reconnections** (`ConnectionLadder`): High Performance, then Standard,
   then plain VNC. A server whose version line is not a Mac's (`RFB 003.889`) is recognised before any
   password is asked for and goes straight to VNC.
+- **A computer's addresses are dialled all at once** (`AddressRace`), at the port the session needs, and
+  the session goes on with the connection that answered best. Its password and the marks that it
+  proved its identity and encrypted before are the computer's: they hold at each of its addresses.
 - **A fallback never weakens security.** A computer that has proved its identity is never handed to a
   plainer rung, a saved password is given to the VNC rung only for a computer first met as a VNC
   server, and a session without encryption is labelled Not Secure.

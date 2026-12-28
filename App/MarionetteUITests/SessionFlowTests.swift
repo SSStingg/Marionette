@@ -140,6 +140,28 @@ final class SessionFlowTests: XCTestCase {
         app.buttons["computer-Studio Mac"].waitToExist()
     }
 
+    /// There is always one empty address field, and only one.
+    @MainActor
+    func testAddressFieldsComeAndGoAsTheyAreFilledIn() {
+        let app = XCUIApplication.marionette()
+        app.buttons["computer-Studio Mac"].waitToExist()
+        app.buttons["Add Computer"].waitToExist().tap()
+        let first = app.textFields["address"].waitToExist(), second = app.textFields["address-2"], third = app.textFields["address-3"]
+        XCTAssertFalse(second.exists)
+        first.typeText("a.local")
+        second.waitToExist().tap()
+        second.typeText("192.0.2.20")
+        third.waitToExist()
+        // Emptied, the field stays while it is being edited, and goes with Return.
+        first.tap()
+        first.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+        XCTAssertTrue(third.waitForNonExistence(timeout: 5))
+        first.typeText("\n")
+        XCTAssertEqual(first.value as? String, "192.0.2.20")
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertFalse(third.exists)
+    }
+
     @MainActor
     func testConnectingToAFoundComputerAndSavingIt() {
         let app = XCUIApplication.marionette(scenario: "first-launch")

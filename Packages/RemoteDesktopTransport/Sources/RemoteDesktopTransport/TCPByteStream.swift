@@ -42,6 +42,19 @@ public final class TCPByteStream: ByteStream {
         self.usesProxy = usesProxy
     }
 
+    deinit {
+        connection.cancel()
+    }
+
+    /// The round-trip time measured by the TCP handshake, without the time the name took to resolve.
+    public func handshakeRoundTrip() async -> Duration? {
+        await withCheckedContinuation { continuation in
+            connection.requestEstablishmentReport(queue: queue) { report in
+                continuation.resume(returning: report?.handshakes.first.map { .seconds($0.handshakeRTT) })
+            }
+        }
+    }
+
     /// Connects to `endpoint`, failing after `timeout`, through the system's SOCKS proxy if any
     /// (see ``SystemSOCKSProxy``). The 30 s default covers waking a sleeping Mac with "Wake for
     /// network access": it accepts only once fully awake, 9–11 s after the first attempt (measured,

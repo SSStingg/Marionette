@@ -15,6 +15,7 @@ public struct DirectTransportProvider: TransportProvider {
         struct State {
             var connectedPeer: Endpoint?
             var usesProxy = false
+            var opened: TCPByteStream?
         }
 
         let state = Mutex(State())
@@ -22,9 +23,12 @@ public struct DirectTransportProvider: TransportProvider {
 
     /// `connectTimeout` covers waking a sleeping Mac: 9–11 s measured (see
     /// ``TCPByteStream/connect(to:timeout:)``); rootshell allows 3 × 10 s attempts.
-    public init(peer: Endpoint, connectTimeout: Duration = .seconds(30)) {
+    ///
+    /// `opened`: a connection to `peer` that is open already, which the first stream is.
+    public init(peer: Endpoint, connectTimeout: Duration = .seconds(30), opened: TCPByteStream? = nil) {
         self.peer = peer
         self.connectTimeout = connectTimeout
+        route.state.withLock { $0.opened = opened }
     }
 
     public var isTunnelled: Bool { false }
@@ -39,7 +43,12 @@ public struct DirectTransportProvider: TransportProvider {
     public var connectedPeer: Endpoint? { route.state.withLock { $0.connectedPeer } }
 
     public func openStream(port: UInt16) async throws -> any ByteStream {
-        let stream = try await TCPByteStream.connect(to: Endpoint(host: peer.host, port: port), timeout: connectTimeout)
+        let stream: TCPByteStream
+        if port == peer.port, let opened = route.state.withLock({ $0.opened.take() }) {
+            stream = opened
+        } else {
+            stream = try await TCPByteStream.connect(to: Endpoint(host: peer.host, port: port), timeout: connectTimeout)
+        }
         route.state.withLock { state in
             state.usesProxy = stream.usesProxy
             if let reached = stream.connectedPeer { state.connectedPeer = reached }

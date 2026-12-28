@@ -400,6 +400,8 @@ public final class SessionModel: Identifiable {
         let progressTask = Task { [weak self] in
             for await step in steps { self?.noteProgress(step, token: token) }
         }
+        // The last attempt says what is wrong.
+        let willTryAgain = reconnectAttempt.map { $0 < dependencies.reconnection.attempts } ?? false
         let needsPane = configuration.display == .fitToDevice
         let needsScreen = isHDREnabled && configuration.mode != .standard
         connectTask = Task { [weak self] in
@@ -422,7 +424,9 @@ public final class SessionModel: Identifiable {
             guard let options = self?.sessionOptions(for: configuration) else { return }
             let isFirstContact = self?.isFirstContact ?? false
             do throws(ConnectionFailure) {
-                let outcome = try await ladder.connect(to: configuration, options: options, isFirstContact: isFirstContact, prompts: broker) { progress.yield($0) }
+                let outcome = try await ladder.connect(
+                    to: configuration, options: options, isFirstContact: isFirstContact, isReconnecting: willTryAgain, prompts: broker
+                ) { progress.yield($0) }
                 guard let self, self.attempt == token, !Task.isCancelled else {
                     await outcome.close()
                     return
@@ -466,7 +470,7 @@ public final class SessionModel: Identifiable {
 
     /// A saved computer whose sessions at this address were encrypted before is never connected to
     /// without encryption again: something on the network could otherwise talk it down to a session
-    /// in clear. There is no way around this but adding the computer again, or a new address.
+    /// in clear. There is no way around this but adding the computer again.
     private var requiresEncryption: Bool {
         ((try? dependencies.secrets.secret(for: .encryptedBefore(for: computer))) ?? nil) != nil
     }
@@ -585,7 +589,7 @@ public final class SessionModel: Identifiable {
                 if let position = state.position { self.remotePointerMoved(to: position) }
             }
         })
-        startCapabilityConsumers(for: session)
+        startCapabilityConsumers(for: outcome)
         if case .disconnected(let reason) = session.state { sessionEnded(reason) }
     }
 
@@ -609,12 +613,13 @@ public final class SessionModel: Identifiable {
         }
     }
 
-    private func startCapabilityConsumers(for session: any RemoteSession) {
+    private func startCapabilityConsumers(for outcome: ConnectionLadder.Outcome) {
+        let session = outcome.session
         let capabilities = session.capabilities
         if let output = capabilities.audio.value {
             audio.start(output.chunks())
         }
-        files.sessionConnected(computer: computer, tunnel: tunnel, builtIn: capabilities.fileTransfer.value)
+        files.sessionConnected(computer: computer.at(outcome.computer.endpoint), tunnel: tunnel, builtIn: capabilities.fileTransfer.value)
         clipboard.connected(capabilities.clipboard.value, isEncrypted: isSessionEncrypted)
         fileDrags.connected(capabilities.fileDrag.value)
         if computer.display == .fitToDevice, let limits = capabilities.displayConfiguration.value?.limits, limits.maximumVirtualDisplays > 0 {
