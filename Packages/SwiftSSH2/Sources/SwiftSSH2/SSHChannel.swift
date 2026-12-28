@@ -17,6 +17,10 @@ public final class SSHChannel: SSHTransport, @unchecked Sendable {
         self.channel = channel
     }
 
+    /// Whether `channel` may still be passed to libssh2, on the session's queue. A call can be made,
+    /// or tried again, after another task has closed the channel.
+    private var isOpen: Bool { !isFreed && session.pointer != nil }
+
     deinit {
         guard !isFreed else { return }
         let (session, channel) = (session, channel)
@@ -33,9 +37,8 @@ public final class SSHChannel: SSHTransport, @unchecked Sendable {
     /// Reads from the channel's ordinary data (stream 0) or its error stream (stream 1). With
     /// `waits` false, returns empty data when nothing has arrived yet. `nil` means the stream ended.
     func read(upTo maxLength: Int, stream: Int32, waits: Bool) async throws -> Data? {
-        let channel = channel
-        return try await session.perform(abandonable: true) { session -> Step<Data?> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+        try await session.perform(abandonable: true) { [self] session -> Step<Data?> in
+            guard isOpen else { return .failed(.disconnected) }
             var buffer = [CChar](repeating: 0, count: max(1, min(maxLength, 1 << 16)))
             let count = marionette_ssh2_channel_read(channel.raw, stream, &buffer, buffer.count)
             if count > 0 {
@@ -53,9 +56,8 @@ public final class SSHChannel: SSHTransport, @unchecked Sendable {
     /// The receive window the channel was opened with: the most the server may send ahead of what
     /// is read, which is how much stale picture a tunnel can hold.
     func initialReceiveWindow() async throws -> UInt32 {
-        let channel = channel
-        return try await session.perform(abandonable: true) { session -> Step<UInt32> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+        try await session.perform(abandonable: true) { [self] _ -> Step<UInt32> in
+            guard isOpen else { return .failed(.disconnected) }
             var initial: UInt = 0
             libssh2_channel_window_read_ex(channel.raw, nil, &initial)
             return .done(UInt32(clamping: initial))
@@ -72,10 +74,9 @@ public final class SSHChannel: SSHTransport, @unchecked Sendable {
 
     public func write(_ data: Data) async throws {
         guard !data.isEmpty else { return }
-        let channel = channel
         let progress = Progress()
-        try await session.perform(abandonable: true) { session -> Step<Void> in
-            guard session.pointer != nil else { return .failed(.disconnected) }
+        try await session.perform(abandonable: true) { [self] session -> Step<Void> in
+            guard isOpen else { return .failed(.disconnected) }
             while progress.offset < data.count {
                 // Do not outrun the link: wait for what is queued to drain.
                 if session.isOutboundCongested { return .again }
@@ -102,9 +103,8 @@ public final class SSHChannel: SSHTransport, @unchecked Sendable {
 
     /// Tells the peer no more data will be sent, while still reading what it sends.
     public func finishWriting() async throws {
-        let channel = channel
-        try await session.perform(abandonable: false) { session -> Step<Void> in
-            guard session.pointer != nil else { return .done(()) }
+        try await session.perform(abandonable: false) { [self] _ -> Step<Void> in
+            guard isOpen else { return .done(()) }
             return libssh2_channel_send_eof(channel.raw) == LIBSSH2_ERROR_EAGAIN ? .again : .done(())
         }
     }

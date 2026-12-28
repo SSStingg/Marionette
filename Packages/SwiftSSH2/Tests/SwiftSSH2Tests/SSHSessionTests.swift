@@ -228,6 +228,32 @@ import Testing
         await session.disconnect()
     }
 
+    @Test func aClosedChannelFailsReadsAndWrites() async throws {
+        let echo = try EchoServer()
+        let session = try await server.login()
+        let tunnel = try await session.openTunnel(toHost: "127.0.0.1", port: echo.port)
+        await tunnel.close()
+        await #expect(throws: SSHError.disconnected) { try await tunnel.write(Data("too late".utf8)) }
+        await #expect(throws: SSHError.disconnected) { _ = try await tunnel.read(upTo: 100) }
+        try await tunnel.finishWriting()
+        // The session itself goes on.
+        #expect(try await session.run("echo ok").exitStatus == 0)
+        await session.disconnect()
+    }
+
+    @Test func closingAChannelFailsItsBlockedWrite() async throws {
+        // With nobody reading the echo, the server stops reading, and the write waits for good.
+        let echo = try EchoServer()
+        let session = try await server.login()
+        let tunnel = try await session.openTunnel(toHost: "127.0.0.1", port: echo.port)
+        let writer = Task { try await tunnel.write(Data(count: 32 << 20)) }
+        try await Task.sleep(for: .milliseconds(300))
+        await tunnel.close()
+        await #expect(throws: SSHError.self) { try await writer.value }
+        #expect(try await session.run("echo ok").exitStatus == 0)
+        await session.disconnect()
+    }
+
     @Test func droppedConnectionFailsPendingWorkInsteadOfHanging() async throws {
         let echo = try EchoServer()
         let transport = try SocketTransport(port: try server.port)
