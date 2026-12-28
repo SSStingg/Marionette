@@ -418,7 +418,9 @@ import Testing
         queue.download(entry, to: folder.appending(path: "Readme.txt"))
         queue.download(RemoteFileEntry(path: "/nope", name: "nope", isDirectory: false), to: folder.appending(path: "nope"))
         #expect(queue.hasActiveTransfers)
+        #expect(queue.download(of: entry)?.isActive == true)
         await queue.waitUntilIdle()
+        #expect(queue.download(of: entry)?.state == .finished)
         #expect(queue.items.map(\.state).prefix(2) == [.finished, .finished])
         if case .failed = queue.items[2].state {} else { Issue.record("a missing file should fail") }
         #expect(try String(contentsOf: folder.appending(path: "Readme.txt"), encoding: .utf8) == "Hello from the demo Mac.\n")

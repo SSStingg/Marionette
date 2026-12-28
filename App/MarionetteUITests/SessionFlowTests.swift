@@ -551,6 +551,8 @@ final class SessionFlowTests: XCTestCase {
         let transfer = app.element("transfer-Readme.txt").waitToExist()
         let saved = NSPredicate(format: "label CONTAINS %@", "Saved to Files")
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: saved, object: transfer)], timeout: 15), .completed)
+        // The file's own row says so too, for when the list of transfers is scrolled away.
+        XCTAssertTrue(app.element("file-Readme.txt").label.contains("Saved to Files"), app.element("file-Readme.txt").label)
         app.buttons["files-up"].tap()
         app.element("file-Documents").waitToExist()
         app.buttons["Done"].tap()

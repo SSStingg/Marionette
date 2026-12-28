@@ -247,7 +247,7 @@ private struct FileBrowser: View {
                             session.transfers.download(entry)
                         }
                     } label: {
-                        EntryRow(entry: entry)
+                        EntryRow(entry: entry, transfers: session.transfers)
                     }
                     .accessibilityValue(entry.isDirectory ? "Folder" : "")
                     .accessibilityHint(entry.isDirectory ? "Opens this folder" : "Downloads this file")
@@ -298,6 +298,7 @@ private struct FileBrowser: View {
 
 private struct EntryRow: View {
     let entry: RemoteFileEntry
+    let transfers: TransferQueue
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -321,8 +322,7 @@ private struct EntryRow: View {
                     .accessibilityHidden(true)
             } else {
                 if !stacked, let size = entry.size { sizeText(Int64(size)) }
-                Image(systemName: "arrow.down.circle")
-                    .accessibilityHidden(true)
+                DownloadStatus(entry: entry, transfers: transfers)
             }
         }
     }
@@ -331,6 +331,30 @@ private struct EntryRow: View {
         Text(size, format: .byteCount(style: .file))
             .font(.footnote)
             .foregroundStyle(Color.secondary)
+    }
+}
+
+/// How the download of a file goes, in its own row: the list of transfers may be scrolled out of sight.
+private struct DownloadStatus: View {
+    let entry: RemoteFileEntry
+    let transfers: TransferQueue
+
+    var body: some View {
+        switch transfers.download(of: entry)?.state {
+        case .waiting, .running:
+            ProgressView()
+                .accessibilityLabel("Downloading")
+        case .finished:
+            Image(systemName: "checkmark.circle.fill")
+                .accessibilityLabel("Saved to Files")
+        case .failed:
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(Color.errorText)
+                .accessibilityLabel("Download Failed")
+        case .cancelled, nil:
+            Image(systemName: "arrow.down.circle")
+                .accessibilityHidden(true)
+        }
     }
 }
 

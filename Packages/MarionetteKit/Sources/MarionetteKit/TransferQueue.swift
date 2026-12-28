@@ -55,6 +55,8 @@ public final class TransferQueue {
         public var direction: Direction
         public var state: State
         public var progress: TransferProgress?
+        /// The file a download fetches, on the remote computer. `nil` for uploads.
+        public var remotePath: String?
         /// Where a finished download is on this device. `nil` for uploads and until it has finished.
         public var localURL: URL?
 
@@ -155,6 +157,11 @@ public final class TransferQueue {
         }
     }
 
+    /// The latest download of a remote file.
+    public func download(of entry: RemoteFileEntry) -> Item? {
+        items.last { $0.remotePath == entry.path }
+    }
+
     public var hasActiveTransfers: Bool { items.contains(where: \.isActive) }
 
     /// Queues a local file for upload. `remoteDirectory` defaults to the back end's upload folder.
@@ -171,7 +178,7 @@ public final class TransferQueue {
 
     @discardableResult
     public func download(_ entry: RemoteFileEntry, to localFile: URL) -> UUID {
-        enqueue(name: entry.name, direction: .download, work: .download(remotePath: entry.path, local: localFile))
+        enqueue(name: entry.name, direction: .download, remotePath: entry.path, work: .download(remotePath: entry.path, local: localFile))
     }
 
     /// Queues a remote file for download into ``destinationDirectory``. The file appears there only
@@ -179,7 +186,7 @@ public final class TransferQueue {
     /// ``Item/localURL`` then says where.
     @discardableResult
     public func download(_ entry: RemoteFileEntry) -> UUID {
-        enqueue(name: entry.name, direction: .download, work: .downloadToDirectory(remotePath: entry.path, name: entry.name))
+        enqueue(name: entry.name, direction: .download, remotePath: entry.path, work: .downloadToDirectory(remotePath: entry.path, name: entry.name))
     }
 
     /// A URL in `directory` for a file called `name` that does not exist yet: `name` itself, or
@@ -239,9 +246,9 @@ public final class TransferQueue {
         }
     }
 
-    private func enqueue(name: String, direction: Item.Direction, work: Work) -> UUID {
+    private func enqueue(name: String, direction: Item.Direction, remotePath: String? = nil, work: Work) -> UUID {
         let id = UUID()
-        items.append(Item(id: id, name: name, direction: direction, state: .waiting))
+        items.append(Item(id: id, name: name, direction: direction, state: .waiting, remotePath: remotePath))
         run.total += 1
         run.directions.insert(direction)
         if transfer != nil {
