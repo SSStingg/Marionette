@@ -62,16 +62,12 @@ private struct CredentialForm: View {
     var isFromFallbackRung = false
     @State private var username = ""
     @State private var password = ""
-    @State private var remember = true
+    @State private var remember = false
     @FocusState private var focus: Field?
 
     private enum Field { case username, password }
 
     private var needsUsername: Bool { request.kind == .usernameAndPassword }
-    /// Connected straight from the network: keeping the password means keeping the computer.
-    private var offersToSaveComputer: Bool {
-        if case .remoteDesktop = request.context { !broker.isComputerSaved } else { false }
-    }
     private var canSubmit: Bool { !password.isEmpty && (!needsUsername || !username.isEmpty) }
 
     /// A whole sentence for each service: a sentence put together from parts cannot be translated.
@@ -118,12 +114,8 @@ private struct CredentialForm: View {
                 }
             } else {
                 Section {
-                    if offersToSaveComputer {
-                        Toggle("Save This Computer", isOn: $remember)
-                            .accessibilityIdentifier("prompt-save-computer")
-                    } else {
-                        Toggle("Remember Password", isOn: $remember)
-                    }
+                    Toggle("Remember Password", isOn: $remember)
+                        .accessibilityIdentifier("prompt-remember-password")
                 }
             }
         }

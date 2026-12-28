@@ -146,8 +146,10 @@ final class SessionFlowTests: XCTestCase {
         app.staticTexts["Add a Computer"].waitToExist()
         // What is behind the tip stays usable: tapping a Mac closes the tip and connects.
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kitchen iMac")).firstMatch.waitToExist().tap()
-        let save = app.switches["prompt-save-computer"].waitToExist()
-        XCTAssertEqual(save.value as? String, "1")
+        // Remembering its password saves the computer too.
+        let remember = app.switches["prompt-remember-password"].waitToExist()
+        XCTAssertEqual(remember.value as? String, "0")
+        remember.switches.firstMatch.exists ? remember.switches.firstMatch.tap() : remember.tap()
         let username = app.textFields["prompt-username"].waitToExist()
         username.tap()
         username.typeText("demo")

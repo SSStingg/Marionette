@@ -2572,16 +2572,6 @@
         }
       }
     },
-    "Save This Computer" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存储这台电脑"
-          }
-        }
-      }
-    },
     "Saved" : {
       "localizations" : {
         "zh-Hans" : {

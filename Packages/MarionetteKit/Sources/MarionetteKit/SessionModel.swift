@@ -304,7 +304,6 @@ public final class SessionModel: Identifiable {
         }
         transfers.destinationDirectory = dependencies.downloadsDirectory
         scheduleHandleFade()
-        prompts.isComputerSaved = computer.isDemo || dependencies.repository?.record(id: computer.id) != nil
         prompts.onRememberUsername = { [weak self] username in
             guard let self, !self.computer.isDemo, let repository = self.dependencies.repository else { return }
             if !username.isEmpty { self.computer.username = username }
@@ -314,7 +313,6 @@ public final class SessionModel: Identifiable {
                 repository.save(saved, now: self.dependencies.clock.now)
             } else {
                 repository.save(self.computer, now: self.dependencies.clock.now)
-                self.prompts.isComputerSaved = true
             }
         }
     }

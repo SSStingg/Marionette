@@ -71,9 +71,6 @@ public final class PromptBroker: PromptHandler, FallbackPromptHandler, SecretAcc
     /// Called with the user name to save alongside a remembered password (empty when the service
     /// asked for a password only). For a computer that is not saved yet, remembering saves it.
     public var onRememberUsername: ((String) -> Void)?
-    /// The computer is in the library. When it is not (connected straight from the network), the
-    /// sign-in sheet offers to save it instead of only its password.
-    public var isComputerSaved = true
 
     public init(computer: ComputerConfiguration, secrets: any SecretStore, access: SecretAccess = SecretAccess { _ in true }) {
         self.computer = computer

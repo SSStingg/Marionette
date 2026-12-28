@@ -410,7 +410,6 @@ import Testing
         var fixture = try Fixture(savePassword: false)
         fixture.computer = ComputerConfiguration(name: "Found Mac", host: "found.local")
         let model = fixture.makeModel()
-        #expect(!model.prompts.isComputerSaved)
         model.start()
         try await waitUntil { model.prompts.pending != nil }
         model.prompts.reply(.credentials(username: "demo", password: "demo"), remember: true)
@@ -421,7 +420,6 @@ import Testing
         #expect(saved.configuration.username == "demo")
         #expect(saved.lastConnected != nil)
         #expect(try fixture.secrets.secret(for: .remoteDesktopPassword(for: model.computer)) == "demo")
-        #expect(model.prompts.isComputerSaved)
         model.disconnect()
     }
 

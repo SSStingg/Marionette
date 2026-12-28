@@ -643,7 +643,7 @@ final class ScreenshotTests: XCTestCase {
         capture("51-sign-in-save-computer", scenario: "first-launch") { app in
             app.buttons["Close"].firstMatch.waitToExist().tap()
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kitchen iMac")).firstMatch.waitToExist().tap()
-            app.element("prompt-save-computer").waitToExist()
+            app.element("prompt-remember-password").waitToExist()
         }
     }
 
