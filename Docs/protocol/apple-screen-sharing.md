@@ -952,6 +952,7 @@ wayshare shares a Hyprland desktop on Linux with Screen Sharing.app. Run from so
 | Accepted messages | `0 2 3 4 5 6 9 33`, plus `18` (SetEncryption) only with `--stream-encryption` | Many, `18` always |
 | Record layer | **Off by default**: pictures, the pasteboard and input go in clear. Screen Sharing.app then encrypts its input as `0x10` blocks under the login key instead *(from wayshare's source)*. With `--stream-encryption` the rekey and records work as a Mac's. | Always offered |
 | `SetEncryption 2` | Must come after the rekey has arrived; sent back to back with `SetEncryption 1` the connection closes ("client turned on stream decryption before 18 keys were sent") | Back to back is fine |
+| Pasteboard at the start | Text on it comes as an RFB `ServerCutText` (`0x03`) as soon as the viewer asks for the pasteboard, which can be **in clear, ahead of the rekey** *(from wayshare's source)* | Only a status notification comes ahead of the rekey |
 | Option and Command | Alt is Option; Meta and Super are both Command | Meta is Option |
 
 A server that offers neither type 30 nor 33 can be treated as not a Mac. Everything above was checked

@@ -382,12 +382,13 @@ public actor ARDConnection {
         return response.wrapKey
     }
 
-    /// Reads the clear stream until the rekey. Nothing was asked for yet, so all a Mac may send
-    /// first is a bell or a status notification.
+    /// Reads the clear stream until the rekey. All a Mac sends first is a bell or a status
+    /// notification. wayshare also answers the request for the pasteboard with the text on it; what
+    /// came in clear is not used.
     private func awaitRekey(wrapKey: Data) async throws(ARDError) -> RecordKeys {
         while true {
             switch try await nextClearEvent() {
-            case .bell, .status, .updateEnded, .notice:
+            case .bell, .status, .updateEnded, .notice, .cutText, .pasteboard:
                 continue
             case .updateBegan(let count):
                 guard count <= 1 else {
@@ -403,7 +404,7 @@ public actor ARDConnection {
                 } catch {
                     throw ARDError(error)
                 }
-            case .cutText, .pasteboard, .drag, .dropDestination, .fileTransfer:
+            case .drag, .dropDestination, .fileTransfer:
                 throw .protocolViolation("unexpected message before the record layer")
             }
         }

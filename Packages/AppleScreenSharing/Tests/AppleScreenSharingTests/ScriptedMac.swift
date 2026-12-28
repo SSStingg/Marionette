@@ -212,6 +212,9 @@ final class ScriptedMac: Sendable {
         /// wayshare only: offer the record layer, as `--stream-encryption` does. It sends the keys
         /// once the viewer asks, and drops a viewer whose switch to records comes before them.
         var wayshareEncrypts = true
+        /// wayshare only: text on its pasteboard, sent as soon as the viewer asks to be kept up to
+        /// date, which is before the record layer.
+        var waysharePasteboard: String?
         /// Someone else is at the console: a viewer that asks gets a session-select offer.
         var consoleUser: String?
         /// The console user's answers to successive requests to share; true lets the viewer in.
@@ -1031,6 +1034,14 @@ final class ScriptedMac: Sendable {
             clear.append(chunk)
             while let message = try clear.parse({ (reader: inout WireReader) throws(WireError) in try Self.parseClientMessage(&reader) }) {
                 record.withLock { $0.prelude.append(message) }
+                if options.isWayshare, message == .autoPasteboard, let text = options.waysharePasteboard {
+                    var cutText = WireWriter()
+                    cutText.u8(3)
+                    cutText.zeros(3)
+                    cutText.u32(UInt32(text.utf8.count))
+                    cutText.bytes(Data(text.utf8))
+                    try await stream.write(cutText.data)
+                }
                 if options.isWayshare, message == .encryption(command: 1) {
                     // wayshare's reader runs ahead of the task that makes the keys: a switch that
                     // arrives in the meantime finds none, and the connection ends.

@@ -488,6 +488,14 @@ private func expected(width: Int, height: Int, generation: (Int, Int) -> Int = {
         await session.disconnect()
     }
 
+    @Test func aPasteboardThatComesBeforeTheRecordsIsPassedOver() async throws {
+        var options = Self.wayshare
+        options.waysharePasteboard = "copied on Linux"
+        let session = try await AppleScreenSharingBackend().connect(request(ScriptedMacTransport(options: options)))
+        #expect(session.info.isEncrypted)
+        await session.disconnect()
+    }
+
     /// Without `--stream-encryption` wayshare leaves the session, typing included, in clear. That is
     /// the server's choice: the session goes ahead, says it is not encrypted, and offers no High
     /// Performance, whose keys would travel in clear.
