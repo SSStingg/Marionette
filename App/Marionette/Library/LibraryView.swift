@@ -140,7 +140,7 @@ struct LibraryView: View {
                     cardGrid {
                         ForEach(library.items) { item in
                             Button { connect(item.configuration) } label: {
-                                ComputerCard(item: item, now: library.now)
+                                ComputerCard(item: item, now: library.now, isInFront: isInFront)
                             }
                             .buttonStyle(.plain)
                             .contextMenu { contextMenu(for: item) }

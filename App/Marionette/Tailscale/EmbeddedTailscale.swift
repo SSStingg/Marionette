@@ -36,6 +36,25 @@ final class EmbeddedTailscale {
         let online: Bool
     }
 
+    /// Whether any of `hosts` is a tailnet peer the node currently sees
+    /// online. The home card's dot uses this for Tailscale addresses:
+    /// Bonjour only ever finds the local `.local` name, so a card saved
+    /// by its tailnet name/IP would never light up from discovery alone.
+    /// A trailing dot (a fully-qualified `mac.example.ts.net.`) names the
+    /// same peer as without it.
+    func isPeerOnline(hosts: [String]) -> Bool {
+        let wanted = Set(hosts.map(Self.normalisedHost))
+        return devices.contains { device in
+            device.online && !wanted.isDisjoint(with: device.addresses.map(Self.normalisedHost))
+        }
+    }
+
+    static func normalisedHost(_ host: String) -> String {
+        var host = host.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        return host
+    }
+
     private(set) var phase: Phase = .off
 
     /// What the home-screen globe shows: grey not connected, orange
