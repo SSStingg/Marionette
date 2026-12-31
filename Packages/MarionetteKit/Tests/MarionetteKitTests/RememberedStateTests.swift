@@ -16,7 +16,9 @@ import Testing
         #expect(model.uiState.deckSurface == nil)
         #expect(!model.uiState.isFullScreen)
         #expect(!model.uiState.areControlsCollapsed)
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad, "mouse by default")
+        #expect(model.isPictureInPictureEnabled, "on by default")
+        #expect(!model.isHDREnabled, "off by default")
     }
 
     @Test func theKeyboardControlShowsAndHidesTheOnScreenInput() throws {

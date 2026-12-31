@@ -43,6 +43,7 @@ import Testing
     @Test func externalOnlyMovesThePictureAndForcesTrackpadMode() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
+        model.setInputMode(.touch)
         #expect(model.uiState.inputMode == .touch)
         model.externalScreenChanged(monitor, preferredMode: .externalOnly)
         #expect(model.externalDisplayMode == .externalOnly)
@@ -71,6 +72,7 @@ import Testing
     @Test func closingDuringExternalOnlySavesTheUsersInputMode() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
+        model.setInputMode(.touch)
         model.externalScreenChanged(monitor, preferredMode: .externalOnly)
         model.disconnect()
         #expect(SessionPreferences(defaults: fixture.defaults).inputMode == .touch)
@@ -83,6 +85,7 @@ import Testing
         let model = try await fixture.connectedModel()
         model.externalScreenChanged(monitor)
         #expect(model.availableExternalDisplayModes == [.mirror, .externalOnly, .dual])
+        model.setInputMode(.touch)
         model.setExternalDisplayMode(.dual)
         let displays = model.layout.displays
         #expect(model.selectedDisplay?.id == displays[0].id)
@@ -119,7 +122,7 @@ import Testing
         model.externalScreenChanged(monitor, preferredMode: .mirror, mirrorsPicture: true)
         #expect(model.externalDisplayMode == .mirror)
         #expect(model.externalDisplay?.id == model.selectedDisplay?.id)
-        #expect(model.uiState.inputMode == .touch)
+        #expect(model.uiState.inputMode == .trackpad, "mirror does not change the input mode")
         model.disconnect()
     }
 
@@ -170,6 +173,7 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
+        model.setHDREnabled(true)
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
@@ -192,6 +196,7 @@ import Testing
         fixture.computer.display = .fitToDevice
         fixture.computer.hasSecondaryDisplay = true
         let model = fixture.makeModel()
+        model.setHDREnabled(true)
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
@@ -220,6 +225,7 @@ import Testing
         let clock = CountingClock()
         fixture.clock = clock
         let model = fixture.makeModel(screenReported: false)
+        model.setHDREnabled(true)
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.start()
         try await waitUntil { clock.sleeps > 0 }
@@ -237,6 +243,7 @@ import Testing
         fixture.computer.display = .fitToDevice
         fixture.computer.hasSecondaryDisplay = secondaryDisplay
         let model = fixture.makeModel()
+        model.setHDREnabled(true)
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.start()
         try await waitUntil { model.connectionProgress >= 1 }
@@ -253,14 +260,16 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
-        #expect(model.isHDREnabled, "on by default")
+        #expect(!model.isHDREnabled, "off by default")
         model.stageLayoutChanged(size: CGSize(width: 1032, height: 1376), safeArea: .zero, deviceScale: 2)
         model.windowScreenChanged(showsHDR: true)
         model.start()
         try await waitUntil { model.phase == .connected }
         #expect(model.offersHDR)
-        #expect(model.selectedDisplay?.isHDR == true)
+        #expect(model.selectedDisplay?.isHDR == false)
 
+        model.setHDREnabled(true)
+        try await waitUntil(timeout: .seconds(10)) { model.selectedDisplay?.isHDR == true }
         model.setHDREnabled(false)
         try await waitUntil(timeout: .seconds(10)) { model.selectedDisplay?.isHDR == false }
         model.disconnect()
@@ -284,7 +293,7 @@ import Testing
     @Test func highDynamicRangeNeedsAScreenThatShowsIt() async throws {
         let fixture = try Fixture()
         let model = try await fixture.connectedModel()
-        #expect(model.isHDREnabled)
+        #expect(!model.isHDREnabled, "off by default")
         #expect(!model.canShowHDR)
         model.externalScreenChanged(ExternalScreen(size: monitor.size, scale: monitor.scale, showsHDR: true), preferredMode: .externalOnly)
         #expect(model.canShowHDR)
@@ -318,6 +327,7 @@ import Testing
         var fixture = try Fixture()
         fixture.computer.display = .fitToDevice
         let model = fixture.makeModel()
+        model.setHDREnabled(true)
         model.stageLayoutChanged(size: CGSize(width: 402, height: 874), safeArea: .zero, deviceScale: 3)
         model.windowScreenChanged(showsHDR: true)
         model.start()

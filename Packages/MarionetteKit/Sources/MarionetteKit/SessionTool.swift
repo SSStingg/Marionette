@@ -22,14 +22,15 @@ public enum SessionTool: String, Sendable, Hashable, Codable, CaseIterable, Iden
 
     public var id: Self { self }
 
-    /// What the bar holds until the user chooses.
-    public static let standard: [SessionTool] = [.inputMode, .inputPanel, .paste, .scaleToFit, .actualSize, .fullScreen]
+    /// What the bar holds until the user chooses. The keyboard is not among
+    /// them: it lives under the fold button, in one place only.
+    public static let standard: [SessionTool] = [.inputMode, .paste, .scaleToFit, .actualSize, .fullScreen]
 
     /// The tools stored under `names`, in that order. A name this version does not know, or one that
     /// comes twice, is left out.
     static func tools(named names: [String]) -> [SessionTool] {
         var seen = Set<SessionTool>()
-        return names.compactMap(SessionTool.init(rawValue:)).filter { seen.insert($0).inserted }
+        return names.compactMap(SessionTool.init(rawValue:)).filter { $0 != .inputPanel && seen.insert($0).inserted }
     }
 
     /// The tools that are not among `chosen`: what the More menu holds.

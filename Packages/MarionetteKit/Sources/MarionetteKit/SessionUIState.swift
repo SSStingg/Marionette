@@ -141,7 +141,8 @@ public enum DisplayEdge: String, Sendable, Hashable, Codable, CaseIterable {
 /// The parts of the session interface that survive between sessions: each is left the way the user
 /// last had it, in whichever session that was.
 public struct SessionPreferences: Sendable, Hashable {
-    public var inputMode: InputMode = .touch
+    /// Mouse (trackpad) by default; whichever mode the user picks is remembered.
+    public var inputMode: InputMode = .trackpad
     /// The panel shown last, in whichever session that was: what the keyboard control brings up.
     /// `nil` until one is shown, and again when ``defaultInputPanel`` is changed. A session starts
     /// with nothing on screen whatever it is. Never ``InputPanel/hidden``.
@@ -162,8 +163,13 @@ public struct SessionPreferences: Sendable, Hashable {
     /// Scale to Fit or Actual Size; a free zoom is not kept (it belongs to one desktop's size).
     public var zoomMode: ViewportModel.ZoomMode = .fit
     public var isAudioMuted = false
-    /// High Performance displays are HDR where the screen showing them can show it.
-    public var isHDREnabled = true
+    /// High Performance displays are HDR where the screen showing them can show it. Off by
+    /// default: a Mac desktop is SDR content, and shown as HDR its white lands at reference
+    /// white, far dimmer than the screen around it.
+    public var isHDREnabled = false
+    /// Leaving the app during a session takes the remote screen along in Picture in Picture,
+    /// keeping the session connected behind the floating window. On unless turned off.
+    public var isPictureInPictureEnabled = true
     /// Content follows the fingers (the default on Apple devices) rather than the scroll bar.
     public var naturalScrolling = true
     /// Multiplier for relative pointer movement in trackpad mode, 0.5 (slow) to 2 (fast).
@@ -186,6 +192,7 @@ public struct SessionPreferences: Sendable, Hashable {
     public init() {}
 
     private static let inputModeKey = "session.inputMode"
+    private static let inputModeDefaultKey = "session.inputModeTrackpadDefaultMigrated"
     private static let inputPanelKey = "session.inputPanel"
     private static let defaultInputPanelKey = "input.defaultPanel"
     private static let dockedInputPanelKey = "session.dockedInputPanel"
@@ -199,6 +206,8 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let zoomModeKey = "session.zoomMode"
     private static let audioMutedKey = "session.audioMuted"
     private static let hdrKey = "session.hdr"
+    private static let hdrDefaultOffKey = "session.hdrDefaultOffMigrated"
+    private static let pictureInPictureKey = "session.pictureInPicture"
     private static let secondaryDisplayEdgeKey = "input.secondaryDisplayEdge"
     private static let displayZoomKey = "display.zoom"
     private static let avoidsCameraKey = "display.avoidsCamera"
@@ -206,7 +215,15 @@ public struct SessionPreferences: Sendable, Hashable {
     private static let optionTabKey = "input.optionTabIsCommandTab"
 
     public init(defaults: UserDefaults) {
-        if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
+        // The trackpad default must reach installs that stored the old touch
+        // default: reset it once, then honour whatever the user chooses afterwards.
+        if defaults.bool(forKey: Self.inputModeDefaultKey) {
+            if let raw = defaults.string(forKey: Self.inputModeKey), let mode = InputMode(rawValue: raw) { inputMode = mode }
+        } else {
+            inputMode = .trackpad
+            defaults.set(InputMode.trackpad.rawValue, forKey: Self.inputModeKey)
+            defaults.set(true, forKey: Self.inputModeDefaultKey)
+        }
         if let raw = defaults.string(forKey: Self.inputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden { lastInputPanel = panel }
         if let raw = defaults.string(forKey: Self.defaultInputPanelKey), let panel = InputPanel(rawValue: raw), panel != .hidden {
             defaultInputPanel = panel
@@ -229,7 +246,16 @@ public struct SessionPreferences: Sendable, Hashable {
         default: zoomMode = .fit
         }
         isAudioMuted = defaults.bool(forKey: Self.audioMutedKey)
-        if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
+        // HDR off by default must reach installs that stored the old on default:
+        // reset it once, then honour whatever the user chooses afterwards.
+        if defaults.bool(forKey: Self.hdrDefaultOffKey) {
+            if defaults.object(forKey: Self.hdrKey) != nil { isHDREnabled = defaults.bool(forKey: Self.hdrKey) }
+        } else {
+            isHDREnabled = false
+            defaults.set(false, forKey: Self.hdrKey)
+            defaults.set(true, forKey: Self.hdrDefaultOffKey)
+        }
+        if defaults.object(forKey: Self.pictureInPictureKey) != nil { isPictureInPictureEnabled = defaults.bool(forKey: Self.pictureInPictureKey) }
         if let raw = defaults.string(forKey: Self.secondaryDisplayEdgeKey), let edge = DisplayEdge(rawValue: raw) { secondaryDisplayEdge = edge }
         if let raw = defaults.string(forKey: Self.displayZoomKey), let zoom = DisplayZoom(rawValue: raw) { displayZoom = zoom }
         avoidsCamera = defaults.bool(forKey: Self.avoidsCameraKey)
@@ -257,6 +283,7 @@ public struct SessionPreferences: Sendable, Hashable {
         defaults.set(zoom, forKey: Self.zoomModeKey)
         defaults.set(isAudioMuted, forKey: Self.audioMutedKey)
         defaults.set(isHDREnabled, forKey: Self.hdrKey)
+        defaults.set(isPictureInPictureEnabled, forKey: Self.pictureInPictureKey)
         defaults.set(secondaryDisplayEdge.rawValue, forKey: Self.secondaryDisplayEdgeKey)
         defaults.set(displayZoom.rawValue, forKey: Self.displayZoomKey)
         defaults.set(avoidsCamera, forKey: Self.avoidsCameraKey)

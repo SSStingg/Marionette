@@ -159,6 +159,19 @@ struct SessionToolbar: View {
                 }
             }
             if showsFold { FoldToolbarButton(session: session, bar: bar).position(.zero).transition(givesWay) }
+            // The keyboard stays under the fold button, folded or not, and
+            // nowhere else: it is the most-used control, and hiding it inside
+            // the bar makes it two taps away every time. A column bar runs
+            // down from the fold button, so there it stands beside it.
+            if showsFold {
+                SessionToolControl(session: session, tool: .inputPanel)
+                    .frame(width: bar.thickness, height: bar.thickness)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .position(flow == .row
+                        ? CGPoint(x: 0, y: bar.thickness + 8)
+                        : CGPoint(x: (bar.isLeft ? 1 : -1) * (bar.thickness + 8), y: 0))
+                    .transition(givesWay)
+            }
         }
     }
 

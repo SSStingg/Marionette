@@ -37,6 +37,10 @@
 	<string>Copyright © 2026 Turing Software, LLC</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Marionette uses the local network to find computers near you and to connect to them.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

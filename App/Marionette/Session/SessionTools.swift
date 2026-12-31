@@ -251,7 +251,8 @@ struct SessionMoreMenu: View {
     let barTools: [SessionTool]
 
     var body: some View {
-        let others = SessionTool.others(than: barTools).filter(session.offers)
+        // The keyboard lives under the fold button, never in this menu.
+        let others = SessionTool.others(than: barTools).filter { $0 != .inputPanel && session.offers($0) }
         ForEach(others.filter { $0 != .curtain }) { SessionToolControl(session: session, tool: $0, isInMenu: true) }
         if !session.features.remoteActions.isEmpty || others.contains(.curtain) {
             // A menu of its own, so that this one is seen without scrolling.

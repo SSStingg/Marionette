@@ -413,12 +413,12 @@ final class LiveConnectionTests: XCTestCase {
         // Then this app on the left: the Mac's desktop icons are at its right edge, and a drag
         // held near the screen's edge crashes the iOS 27.0 simulator's backboardd.
         if app.windows.firstMatch.frame.minX > 10 {
-            if !windowControls("llc.turing.Marionette").waitForExistence(timeout: 5) {
+            if !windowControls("llc.turing.Marionette.remote").waitForExistence(timeout: 5) {
                 save(app, "live-drop-tiled")
                 print("LIVE DROP SPRINGBOARD: \(springboard.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ "))")
                 print("LIVE DROP WINDOWS: app \(app.windows.firstMatch.frame) files \(files.windows.firstMatch.frame)")
             }
-            windowControls("llc.turing.Marionette").waitToExist().press(forDuration: 1.2)
+            windowControls("llc.turing.Marionette.remote").waitToExist().press(forDuration: 1.2)
             springboard.buttons["Left and Right"].firstMatch.waitToExist().tap()
             Thread.sleep(forTimeInterval: 2)
         }
@@ -441,7 +441,7 @@ final class LiveConnectionTests: XCTestCase {
         windowControls("com.apple.DocumentsApp").waitToExist().press(forDuration: 1.2)
         springboard.buttons.matching(identifier: "Minimize-button").firstMatch.waitToExist().tap()
         Thread.sleep(forTimeInterval: 1)
-        windowControls("llc.turing.Marionette").waitToExist().press(forDuration: 1.2)
+        windowControls("llc.turing.Marionette.remote").waitToExist().press(forDuration: 1.2)
         springboard.buttons["Fill"].firstMatch.waitToExist().tap()
         Thread.sleep(forTimeInterval: 2)
         // Filled, a window may still sit under the system's menu bar: smaller than the screen, it

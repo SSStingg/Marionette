@@ -62,6 +62,8 @@ struct SettingsView: View {
                         Toggle("Avoid Camera", isOn: $preferences.avoidsCamera)
                             .accessibilityIdentifier("avoid-camera")
                     }
+                    Toggle("Picture in Picture", isOn: $preferences.isPictureInPictureEnabled)
+                        .accessibilityIdentifier("picture-in-picture-setting")
                     Picker("Display Zoom", selection: $preferences.displayZoom) {
                         ForEach(DisplayZoom.allCases, id: \.self) { zoom in
                             Text(zoom.title).tag(zoom)
@@ -71,7 +73,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Display")
                 } footer: {
-                    Text("Display Zoom applies to computers set to Fit This Device.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Leaving the app during a session keeps it connected in a floating window.")
+                        Text("Display Zoom applies to computers set to Fit This Device.")
+                    }
                 }
                 Section {
                     NavigationLink("Toolbar") { ToolbarSettingsView(tools: $preferences.toolbarTools) }
@@ -142,6 +147,7 @@ struct SettingsView: View {
                 stored.optionTabIsCommandTab = new.optionTabIsCommandTab
                 stored.avoidsCamera = new.avoidsCamera
                 stored.displayZoom = new.displayZoom
+                stored.isPictureInPictureEnabled = new.isPictureInPictureEnabled
                 stored.toolbarTools = new.toolbarTools
                 stored.save(to: environment.defaults)
                 environment.sessions.displaySettingsChanged()

@@ -126,9 +126,11 @@ import Testing
         #expect(sent?.display == displays[1].id)
         #expect(model.uiState.pointer.x > 0, "and on into the monitor's display")
 
+        model.setInputMode(.touch)
         for samples in tap(at: ViewPoint(x: 200, y: 150), time: time) { model.handleTouches(samples, on: .stage) }
         #expect(model.pointerDisplay?.id == displays[0].id)
         #expect(session.receivedInput.compactMap(\.pointer).last?.display == displays[0].id)
+        model.setInputMode(.trackpad)
 
         stroke(model, dx: 1200, time: &time)
         #expect(model.pointerDisplay?.id == displays[1].id)

@@ -16,6 +16,7 @@ struct SessionScreen: View {
     let session: SessionModel
     @Environment(\.launchOptions) private var launchOptions
     @State private var haptics = GestureHaptics()
+    @State private var pictureInPicture: PictureInPicture?
     @State private var window = CGSize.zero
     /// Where the system would have the toolbar.
     @State private var ruler: ToolbarRuler?
@@ -90,6 +91,13 @@ struct SessionScreen: View {
         .background {
             WindowModeProbe(override: launchOptions.isWindowedOverride) { session.setWindowed($0) }
         }
+        .background {
+            // Behind the remote screen, where the system takes the floating
+            // window from when the app is left.
+            if let pictureInPicture {
+                PictureInPictureLayer(pictureInPicture: pictureInPicture)
+            }
+        }
 
         .sheet(item: pendingPrompt) { pending in
             PromptSheet(pending: pending, broker: session.prompts, computerName: session.title)
@@ -110,6 +118,19 @@ struct SessionScreen: View {
         .onAppear {
             session.onFeedback = { [haptics] in haptics.play($0) }
             ExternalDisplayController.shared.sessionAppeared(session)
+            if pictureInPicture == nil {
+                pictureInPicture = PictureInPicture(session: session)
+            }
+            updatePictureInPicture()
+        }
+        .onChange(of: session.phase) { _, _ in updatePictureInPicture() }
+        .onChange(of: session.isPictureInPictureEnabled) { _, _ in updatePictureInPicture() }
+        .onChange(of: session.layout) { _, _ in
+            // The shown display may have changed; the window follows it.
+            pictureInPicture?.restartFeed()
+        }
+        .onChange(of: session.selectedDisplay?.id) { _, _ in
+            pictureInPicture?.restartFeed()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -119,6 +140,12 @@ struct SessionScreen: View {
             session.captureThumbnail()
             ExternalDisplayController.shared.sessionDisappeared(session)
         }
+    }
+
+    private func updatePictureInPicture() {
+        pictureInPicture?.update(
+            isEnabled: session.isPictureInPictureEnabled,
+            isConnected: session.phase.showsRemoteDisplay)
     }
 
     private var spokenStatus: String {

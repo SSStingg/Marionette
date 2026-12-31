@@ -192,6 +192,37 @@ import Testing
         model.disconnect()
     }
 
+
+    /// Behind the Picture in Picture window the session runs on: the background grace period
+    /// running out does not end it, and however long it was up, coming back needs no reconnect.
+    /// Closing the window by hand in the background ends it, as putting the app away would have.
+    @Test func pictureInPictureKeepsTheSessionAndClosingItEndsIt() async throws {
+        var fixture = try Fixture([fastScenario(), fastScenario()])
+        fixture.reconnection = Self.slow
+        let clock = AdjustableClock()
+        fixture.clock = clock
+        let model = try await fixture.connectedModel()
+        #expect(model.isPictureInPictureEnabled, "on by default")
+        toBackground(model)
+        model.pictureInPictureChanged(isUp: true)
+        try await waitUntil { fixture.backend.sessions[0].state == .connected }
+        await model.backgroundTimeExpired()
+        #expect(model.phase == .connected, "the window keeps the session")
+        clock.advance(by: SessionModel.reconnectLimit + 1)
+        toForeground(model)
+        #expect(model.phase == .connected, "no reconnect on return, however long the window was up")
+        #expect(fixture.backend.attempts == 1)
+        model.pictureInPictureChanged(isUp: false)
+
+        toBackground(model)
+        model.pictureInPictureChanged(isUp: true)
+        try await waitUntil { fixture.backend.sessions[0].state == .connected }
+        model.pictureInPictureChanged(isUp: false)
+        try await waitUntil { model.phase == .reconnecting(attempt: 1) }
+        try await waitUntil { fixture.backend.sessions[0].state == .disconnected(.userInitiated) }
+        model.disconnect()
+    }
+
     @Test func aReconnectOnReturnCanBeCancelled() async throws {
         var slow = fastScenario()
         slow.phaseDelay = .seconds(10)

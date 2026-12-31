@@ -18,7 +18,7 @@ struct ToolbarSettingsView: View {
                 .onMove { tools.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { tools.remove(atOffsets: $0) }
             }
-            let others = SessionTool.others(than: tools)
+            let others = SessionTool.others(than: tools).filter { $0 != .inputPanel }
             if !others.isEmpty {
                 Section("More Controls") {
                     // Not the ids of the rows above: a row that only moved up would get no handle there.
