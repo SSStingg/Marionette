@@ -24,6 +24,7 @@ struct LibraryView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.requestReview) private var requestReview
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -252,9 +253,9 @@ struct LibraryView: View {
 
     private var globeValue: String {
         switch tailscale.globeState {
-        case .off: "Off"
-        case .connecting: "Connecting"
-        case .connected: "Connected"
+        case .off: String(localized: "Off")
+        case .connecting: String(localized: "Connecting")
+        case .connected: String(localized: "Connected")
         }
     }
 
@@ -271,12 +272,12 @@ struct LibraryView: View {
             Button { tailscale.toggle() } label: {
                 // Grey not connected, orange connecting, green connected.
                 Image(systemName: "globe")
-.foregroundStyle(globeColour)
-                    .symbolEffect(.pulse, isActive: tailscale.globeState == .connecting)
+                    .foregroundStyle(globeColour)
+                    .symbolEffect(.pulse, isActive: tailscale.globeState == .connecting && !reduceMotion)
             }
             .accessibilityIdentifier("tailscale-toggle")
             .accessibilityLabel("Embedded Tailscale")
-.accessibilityValue(globeValue)
+                    .accessibilityValue(globeValue)
             .accessibilityHint("Routes Tailscale addresses through the embedded node.")
         }
         ToolbarItem(placement: .topBarTrailing) {

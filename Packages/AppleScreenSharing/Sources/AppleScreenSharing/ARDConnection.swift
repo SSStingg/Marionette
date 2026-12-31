@@ -335,7 +335,10 @@ public actor ARDConnection {
             outbound.send(Data([SecurityType.srp.rawValue]))
             // Wait until the type byte has actually been handed to the transport, then give the
             // relay a beat to deliver it on its own before the message follows.
-            while outbound.queuedBytes > 0 {
+            // Bounded: a write that fails never drains the queue, and a
+            // cancelled login must not spin here.
+            let drainDeadline = ContinuousClock.now + .seconds(2)
+            while outbound.queuedBytes > 0, ContinuousClock.now < drainDeadline, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(10))
             }
             try? await Task.sleep(for: .milliseconds(150))

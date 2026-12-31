@@ -61,6 +61,7 @@ final class EmbeddedTailscale {
     /// last, capped so a long session cannot grow it without bound; credentials are never
     /// recorded. Kept in memory only, for debugging in a debugger.
     private(set) var logLines: [String] = []
+    private var lastStatusSummary: String?
 
     func log(_ message: String) {
         let stamp = Date.now.formatted(date: .omitted, time: .standard)
@@ -181,7 +182,10 @@ final class EmbeddedTailscale {
                 if let proxy { return .init(proxy: proxy, detail: "node running") }
                 return .init(proxy: nil, detail: "node running but no loopback proxy published")
             case .off:
-                return .init(proxy: nil, detail: isEnabled ? "node is off" : "turned off in Settings")
+                // Off by choice is not an error: dial directly, so a
+                // system Tailscale VPN keeps carrying tailnet addresses.
+                if !isEnabled { return .init(proxy: nil, detail: "turned off", dialDirectly: true) }
+                return .init(proxy: nil, detail: "node is off")
             case .needsLogin:
                 return .init(proxy: nil, detail: "sign-in not finished (Settings › Tailscale)")
             case .failed(let message):
@@ -221,7 +225,18 @@ final class EmbeddedTailscale {
         wantsRunning = true
         log("start requested authKey=\(authKey != nil) node=\(node != nil) starting=\(isStarting) phase=\(phase)")
         guard node == nil, !isStarting else {
-            if phase == .off { phase = .starting }
+            // An auth key for a node that already exists but is not
+            // running: recreate the node with the key, rather than
+            // silently dropping it.
+            if let authKey, phase != .running {
+                isStarting = true
+                phase = .starting
+                Task {
+                    await teardown()
+                    guard wantsRunning, isEnabled else { isStarting = false; return }
+                    await run(authKey: authKey, isRestart: true)
+                }
+            } else if phase == .off { phase = .starting }
             return
         }
         isStarting = true
@@ -282,8 +297,12 @@ final class EmbeddedTailscale {
     /// listener (iOS can reclaim it while suspended, e.g. the sign-in
     /// browser trip; a fresh node gets a fresh listener and the sandbox
     /// state means no new sign-in).
+    private var isPublishingProxy = false
+
     private func becameRunning(generation: Int) async {
-        guard generation == self.generation, let node, phase != .running else { return }
+        guard generation == self.generation, let node, phase != .running, !isPublishingProxy else { return }
+        isPublishingProxy = true
+        defer { isPublishingProxy = false }
         do {
             try await publishProxy(from: node)
             log("loopback proxy published: \(proxy.map { "\($0.endpoint)" } ?? "none")")
@@ -402,15 +421,34 @@ final class EmbeddedTailscale {
         Task { await teardown() }
     }
 
+    /// Whether a previous sign-in left node state on disk.
+    var hasStoredSignIn: Bool {
+        FileManager.default.fileExists(atPath: stateDirectory)
+    }
+
+    /// Signs out and deletes the node's stored keys and login state.
+    /// Turning the node off keeps them, so turning it back on needs no
+    /// new sign-in; this is the way to remove them.
+    func signOut() {
+        stop()
+        Task {
+            await teardown()
+            try? FileManager.default.removeItem(atPath: stateDirectory)
+            log("signed out; node state deleted")
+        }
+    }
+
     func refreshDevices() async {
+        let generation = self.generation
         guard let node, let data = try? await node.statusJSON(),
+              generation == self.generation,
               let status = try? JSONDecoder().decode(IpnState.Status.self, from: data) else { return }
         backendState = status.BackendState
         // Only warnings that mean the connection itself is broken are
         // shown. Everything else the node reports -- subnet routes this
         // app does not use, a node update it cannot install, the OS DNS
-        // config an embedded node cannot read, MagicDNS, relay use (the
-        // globe already says it) -- is always there, cannot be acted on
+        // config an embedded node cannot read, MagicDNS, relay use -- is
+        // always there, cannot be acted on
         // from inside the app, and is dropped.
         let connectionBroken = ["state=NeedsLogin", "state=NeedsMachineAuth",
                                 "not in map poll",
@@ -423,7 +461,8 @@ final class EmbeddedTailscale {
             connectionBroken.contains { message.hasPrefix($0) }
         }
         selfAddress = status.TailscaleIPs?.first.map { "\($0)" }
-        log("status: backend=\(backendState ?? "unknown") self=\(selfAddress ?? "none") peers=\((status.Peer ?? [:]).count) health=\(health.count)")
+        let summary = "status: backend=\(backendState ?? "unknown") self=\(selfAddress ?? "none") peers=\((status.Peer ?? [:]).count) health=\(health.count)"
+        if summary != lastStatusSummary { lastStatusSummary = summary; log(summary) }
         devices = (status.Peer ?? [:]).values.compactMap { peer in
             let dnsName = peer.DNSName.hasSuffix(".") ? String(peer.DNSName.dropLast()) : peer.DNSName
             let ips = (peer.TailscaleIPs ?? []).map { "\($0)" }
@@ -459,7 +498,8 @@ final class EmbeddedTailscale {
                 break
             }
         }
-        if let url = notify.BrowseToURL, let parsed = URL(string: url) {
+        if let url = notify.BrowseToURL, let parsed = URL(string: url), parsed.scheme == "https" {
+            loginRequested = false
             phase = .needsLogin(parsed)
             if pendingLoginOpen {
                 pendingLoginOpen = false

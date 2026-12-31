@@ -67,8 +67,11 @@ struct TailscaleSettingsView: View {
                     SecureField("tskey-auth-…", text: $authKey)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    Button("Sign In with Auth Key") { tailscale.start(authKey: authKey) }
-                        .disabled(authKey.isEmpty)
+                    Button("Sign In with Auth Key") {
+                        tailscale.start(authKey: authKey)
+                        authKey = ""
+                    }
+                    .disabled(authKey.isEmpty)
                 }
             }
             if tailscale.isEnabled && (tailscale.backendState != nil || !tailscale.health.isEmpty) {
@@ -80,6 +83,13 @@ struct TailscaleSettingsView: View {
                         Label(localizedHealthMessage(message), systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
+                }
+            }
+            if tailscale.hasStoredSignIn {
+                Section {
+                    Button("Sign Out and Delete Node State", role: .destructive) { tailscale.signOut() }
+                } footer: {
+                    Text("Turning the node off keeps its sign-in. Signing out deletes the node's keys and login state from this device.")
                 }
             }
             if tailscale.isEnabled && !tailscale.devices.isEmpty {

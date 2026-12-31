@@ -90,8 +90,12 @@ public final class TCPByteStream: ByteStream {
     public struct EmbeddedProxyLookup: Sendable {
         public let proxy: EmbeddedProxy?
         public let detail: String
-        public init(proxy: EmbeddedProxy?, detail: String) {
-            self.proxy = proxy; self.detail = detail
+        /// The embedded node is off by choice: dial directly, so a system
+        /// Tailscale VPN (or any other route) keeps working as it did
+        /// before the embedded node existed.
+        public let dialDirectly: Bool
+        public init(proxy: EmbeddedProxy?, detail: String, dialDirectly: Bool = false) {
+            self.proxy = proxy; self.detail = detail; self.dialDirectly = dialDirectly
         }
     }
 
@@ -130,9 +134,10 @@ public final class TCPByteStream: ByteStream {
     public static func connect(to endpoint: Endpoint, timeout: Duration = .seconds(30)) async throws -> TCPByteStream {
         diagnose("dial \(endpoint) tailnet=\(isTailnetHost(endpoint.host)) timeout=\(timeout)")
         if isTailnetHost(endpoint.host), let provider = embeddedProxyProvider.withLock({ $0 }) {
-            // A tailnet address only answers through the embedded node (or a
-            // system VPN). Dialling it directly when the node is not ready
-            // fails as if the computer were asleep, so say what is wrong.
+            // With the embedded node on, a tailnet address answers through
+            // it; dialling directly while it is not ready fails as if the
+            // computer were asleep, so say what is wrong. With it off, the
+            // lookup says to dial directly and a system VPN keeps working.
             // A node that has just (re)started reports Running before any
             // peer path exists, and the first dial through it fails; retry
             // with a fresh lookup until the path settles, instead of making
@@ -141,6 +146,7 @@ public final class TCPByteStream: ByteStream {
             while true {
                 let lookup = await provider()
                 diagnose("embedded proxy lookup: \(lookup.detail)\(lookup.proxy.map { " proxy=\($0.endpoint)" } ?? "")")
+                if lookup.dialDirectly { break }
                 guard let proxy = lookup.proxy else {
                     throw TransportError.unreachable(detail: "embedded Tailscale is not ready: \(lookup.detail)")
                 }
@@ -151,7 +157,11 @@ public final class TCPByteStream: ByteStream {
                     return stream
                 } catch let error as TransportError {
                     diagnose("dial \(endpoint) via embedded proxy FAILED: \(error.explanation)")
-                    guard ContinuousClock.now + .seconds(2) < deadline, !Task.isCancelled else {
+                    // Only a path that may still be settling is retried; a
+                    // refusal or a bad address will not change by waiting,
+                    // and repeated dials can throttle screensharingd.
+                    let retryable = switch error { case .unreachable, .timedOut: true; default: false }
+                    guard retryable, ContinuousClock.now + .seconds(2) < deadline, !Task.isCancelled else {
                         throw TransportError.unreachable(detail: "via embedded Tailscale proxy \(proxy.endpoint) to \(endpoint): \(error.explanation)")
                     }
                     try await Task.sleep(for: .seconds(1))
@@ -302,7 +312,7 @@ public final class TCPByteStream: ByteStream {
                     _ = try await reader.take(Int(length[length.startIndex]) + 2)
                 }
                 let leftover = reader.leftover
-                diagnose("SOCKS5 negotiation done, \(leftover.count) byte(s) already in hand\(leftover.isEmpty ? "" : ": \(String(decoding: leftover.prefix(32), as: UTF8.self).debugDescription)")")
+                diagnose("SOCKS5 negotiation done, \(leftover.count) byte(s) already in hand")
                 return leftover
             } onCancel: {
                 connection.cancel()
