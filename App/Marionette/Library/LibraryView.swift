@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var helpTopic: HelpTopic?
     @State private var pendingDeletion: LibraryModel.Item?
     @State private var showsSettings = false
+    @State private var tailscale = EmbeddedTailscale.shared
     @State private var showsSSHKeys = false
     @State private var showsSupport = false
     private let addComputerTip = AddComputerTip()
@@ -241,6 +242,22 @@ struct LibraryView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    private var globeColour: Color {
+        switch tailscale.globeState {
+        case .off: .secondary
+        case .connecting: .orange
+        case .connected: .green
+        }
+    }
+
+    private var globeValue: String {
+        switch tailscale.globeState {
+        case .off: "Off"
+        case .connecting: "Connecting"
+        case .connected: "Connected"
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
@@ -249,6 +266,18 @@ struct LibraryView: View {
                 // The tip is a presented popover; the editor can only be presented once it is gone.
                 BarButtonTipPresenter.dismissShown { editor = library.editorForNewComputer() }
             }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { tailscale.toggle() } label: {
+                // Grey not connected, orange connecting, green connected.
+                Image(systemName: "globe")
+.foregroundStyle(globeColour)
+                    .symbolEffect(.pulse, isActive: tailscale.globeState == .connecting)
+            }
+            .accessibilityIdentifier("tailscale-toggle")
+            .accessibilityLabel("Embedded Tailscale")
+.accessibilityValue(globeValue)
+            .accessibilityHint("Routes Tailscale addresses through the embedded node.")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button("Settings", systemImage: "gear") { BarButtonTipPresenter.dismissShown { showsSettings = true } }
