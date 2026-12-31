@@ -307,6 +307,9 @@ private final class CoalescingSOCKSProxy: Sendable {
         )
         #expect(stream.usesProxy)
         #expect(stream.connectedPeer == nil)
+        // The onwards connect is timed on its own, for the ping circle:
+        // the handshake RTT of this connection only reached the proxy.
+        #expect(stream.proxyConnectRoundTrip != nil)
         var received = Data()
         while received.count < greeting.count, let chunk = try await stream.read(upTo: 64) { received.append(chunk) }
         #expect(received == greeting)

@@ -49,8 +49,9 @@ mode, and works with any VNC server as a fallback.
 - **Discovery.** Finds Macs and SSH servers nearby with Bonjour; passwords and keys stay in the keychain.
 - **Tailscale.** An embedded Tailscale node (no separate Tailscale app): sign in once in
   Settings, and computers can be reached over your tailnet from anywhere, High Performance
-  included. Local and Tailscale addresses are both tried, and the library globe shows the
-  node's state.
+  included. Local and Tailscale addresses are both tried; the library globe shows the node's
+  state, each computer card whether it can be reached, and the session toolbar the round-trip
+  time and whether the path is direct or relayed.
 - **Resilience.** Falls back from High Performance to Standard on a poor network and reconnects after
   interruptions.
 

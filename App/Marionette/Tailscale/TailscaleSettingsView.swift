@@ -49,13 +49,21 @@ struct TailscaleSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Connect to your tailnet from inside Marionette, without the Tailscale app. Add a computer with both its local and Tailscale addresses and Marionette picks whichever answers.")
                         .fixedSize(horizontal: false, vertical: true)
-                    // What the home globe's colours mean.
+                    // What the colours mean, in two lines: the home
+                    // globe outside, the ping circle inside a session.
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Image(systemName: "globe").foregroundStyle(.secondary)
                             Image(systemName: "globe").foregroundStyle(.orange)
                             Image(systemName: "globe").foregroundStyle(.green)
                             Text("Home globe: grey off, orange connecting, green connected.")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack(spacing: 6) {
+                            PingLegendCircle(milliseconds: 5, colour: .green)
+                            PingLegendCircle(milliseconds: 120, colour: .orange)
+                            PingLegendCircle(milliseconds: 30, colour: .blue)
+                            Text("Session circle: green direct, orange relay, blue other.")
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -196,3 +204,24 @@ struct TailscaleDevicePicker: View {
     }
 }
 
+/// A miniature of the session ping circle for the Settings legend, with a
+/// sample value: direct reads low, relay high.
+private struct PingLegendCircle: View {
+    let milliseconds: Int
+    let colour: Color
+
+    var body: some View {
+        ZStack {
+            Circle().fill(.white)
+            Circle().strokeBorder(colour, lineWidth: 1.5)
+            VStack(spacing: -2) {
+                Text("\(milliseconds)")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                Text("ms").font(.system(size: 5, weight: .medium))
+            }
+            .foregroundStyle(colour)
+        }
+        .frame(width: 28, height: 28)
+        .accessibilityHidden(true)
+    }
+}

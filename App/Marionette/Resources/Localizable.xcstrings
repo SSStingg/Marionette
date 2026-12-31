@@ -4002,6 +4002,46 @@
         }
       }
     },
+    "Session circle: green direct, orange relay, blue other." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接圆圈：绿直连、橙中转、蓝其他。"
+          }
+        }
+      }
+    },
+    "Direct" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直连"
+          }
+        }
+      }
+    },
+    "Relay" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中转"
+          }
+        }
+      }
+    },
+    "Other connection" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他连接"
+          }
+        }
+      }
+    },
     "Sign Out and Delete Node State" : {
       "localizations" : {
         "zh-Hans" : {

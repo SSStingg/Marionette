@@ -34,14 +34,30 @@ final class EmbeddedTailscale {
         /// IPs), so a saved computer matches whichever form it was saved in.
         let addresses: [String]
         let online: Bool
+        /// How this peer is reached, for the session ping circle's colour.
+        let path: PeerPath?
+    }
+
+    /// The path to the peer answering to `host`, judged from that peer
+    /// alone: with several machines active, another peer's direct path
+    /// says nothing about this one's.
+    func peerPath(forHost host: String) -> PeerPath? {
+        let wanted = Self.normalisedHost(host)
+        return devices.first { $0.addresses.contains { Self.normalisedHost($0) == wanted } }?.path
+    }
+
+    /// A trailing dot (a fully-qualified `mac.example.ts.net.`) names the
+    /// same peer as without it, and case does not matter.
+    static func normalisedHost(_ host: String) -> String {
+        var host = host.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        return host
     }
 
     /// Whether any of `hosts` is a tailnet peer the node currently sees
     /// online. The home card's dot uses this for Tailscale addresses:
     /// Bonjour only ever finds the local `.local` name, so a card saved
     /// by its tailnet name/IP would never light up from discovery alone.
-    /// A trailing dot (a fully-qualified `mac.example.ts.net.`) names the
-    /// same peer as without it.
     func isPeerOnline(hosts: [String]) -> Bool {
         let wanted = Set(hosts.map(Self.normalisedHost))
         return devices.contains { device in
@@ -49,18 +65,12 @@ final class EmbeddedTailscale {
         }
     }
 
-    static func normalisedHost(_ host: String) -> String {
-        var host = host.lowercased()
-        if host.hasSuffix(".") { host.removeLast() }
-        return host
-    }
-
     private(set) var phase: Phase = .off
 
     /// What the home-screen globe shows: grey not connected, orange
     /// connecting, green connected. Direct versus relay is a per-computer
     /// question -- with several machines it has no single answer -- so the
-    /// globe does not try.
+    /// globe does not try: that is shown inside a session instead.
     enum GlobeState: Equatable { case off, connecting, connected }
     var globeState: GlobeState {
         switch phase {
@@ -70,6 +80,9 @@ final class EmbeddedTailscale {
         }
     }
 
+    /// How the active peer is reached: green direct, orange DERP relay, in
+    /// the session toolbar's ping circle. Nil until a path settles.
+    enum PeerPath: Equatable { case direct, relay }
     private(set) var devices: [Device] = []
     /// The node's own tailnet address and backend state, for Settings.
     private(set) var selfAddress: String?
@@ -336,6 +349,7 @@ final class EmbeddedTailscale {
                 return
             }
             phase = .running
+            startPathPolling(generation: generation)
             loginRequested = false
             pendingLoginOpen = false
             UserDefaults.standard.set(true, forKey: Self.hasSignedInKey)
@@ -401,10 +415,27 @@ final class EmbeddedTailscale {
     }
 
     /// Closes the node and unpublishes the proxy, keeping sign-in state.
+    private var pathPoll: Task<Void, Never>?
+
+    /// Peer paths settle after Running (direct punching can take seconds,
+    /// and can fall back to DERP), so the session's direct/relay colour
+    /// follows the status while the node runs instead of freezing.
+    private func startPathPolling(generation: Int) {
+        pathPoll?.cancel()
+        pathPoll = Task {
+            while !Task.isCancelled, generation == self.generation, phase == .running {
+                await refreshDevices()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
     private func teardown() async {
         generation += 1
         loginRequested = false
         proxy = nil
+        pathPoll?.cancel()
+        pathPoll = nil
         await bus?.cancel()
         bus = nil
         client = nil
@@ -479,6 +510,17 @@ final class EmbeddedTailscale {
         health = (status.Health ?? []).filter { message in
             connectionBroken.contains { message.hasPrefix($0) }
         }
+        let paths = (try? JSONDecoder().decode(PeerPaths.self, from: data))?.Peer ?? [:]
+        // Each peer's path is its own: a direct path to one machine must
+        // not paint a relayed session to another green.
+        func path(dnsName: String, ips: [String]) -> PeerPath? {
+            guard let judged = paths.values.first(where: {
+                ($0.DNSName ?? "") == dnsName && ($0.TailscaleIPs ?? []) == ips
+            }) else { return nil }
+            if !(judged.CurAddr ?? "").isEmpty { return .direct }
+            if !(judged.Relay ?? "").isEmpty { return .relay }
+            return nil
+        }
         selfAddress = status.TailscaleIPs?.first.map { "\($0)" }
         let summary = "status: backend=\(backendState ?? "unknown") self=\(selfAddress ?? "none") peers=\((status.Peer ?? [:]).count) health=\(health.count)"
         if summary != lastStatusSummary { lastStatusSummary = summary; log(summary) }
@@ -487,7 +529,8 @@ final class EmbeddedTailscale {
             let ips = (peer.TailscaleIPs ?? []).map { "\($0)" }
             guard let address = dnsName.isEmpty ? ips.first : dnsName else { return nil }
             return Device(name: peer.ComputedName(status), address: address,
-                          addresses: (dnsName.isEmpty ? [] : [dnsName]) + ips, online: peer.Online)
+                          addresses: (dnsName.isEmpty ? [] : [dnsName]) + ips, online: peer.Online,
+                          path: path(dnsName: peer.DNSName, ips: ips))
         }.sorted { $0.name < $1.name }
     }
 
@@ -535,6 +578,18 @@ final class EmbeddedTailscale {
             Task { await refreshDevices() }
         }
     }
+}
+
+/// The slice of `tailscale status` JSON that says how peers are reached:
+/// a non-empty CurAddr is a direct path, a non-empty Relay is DERP.
+private struct PeerPaths: Decodable {
+    struct Peer: Decodable {
+        let DNSName: String?
+        let TailscaleIPs: [String]?
+        let CurAddr: String?
+        let Relay: String?
+    }
+    let Peer: [String: Peer]?
 }
 
 /// Bridges the IPN bus (actor-isolated in TailscaleKit) to the main actor.
