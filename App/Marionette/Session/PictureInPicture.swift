@@ -12,6 +12,7 @@ import CoreVideo
 import MarionetteKit
 import QuartzCore
 import RemoteDesktopCore
+import RemoteDesktopRender
 import SwiftUI
 import Synchronization
 import UIKit
@@ -103,6 +104,9 @@ final class PictureInPicture: NSObject {
         feedTask?.cancel()
         turn?.cancel()
         lifecycleTasks.forEach { $0.cancel() }
+        if holdsAudioSession {
+            SharedAudioSession.shared.release()
+        }
     }
 
     private func observeApplicationLifecycle() {
@@ -207,16 +211,16 @@ final class PictureInPicture: NSObject {
         let interval = pictureInterval
         if interval != nil, !holdsAudioSession {
             // The app goes on running behind the window only while it is
-            // playing; mixing leaves whatever else is playing alone. The
-            // session's own audio uses the same category and options.
-            let audio = AVAudioSession.sharedInstance()
-            try? audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            holdsAudioSession = (try? audio.setActive(true)) != nil
-        } else if interval == nil, isAppInBackground, holdsAudioSession {
-            // Put away without the window: nothing should keep the app
-            // running, as nothing did before the window could.
+            // playing. The hold is shared with the session's own audio, so
+            // letting go of it below never silences remote sound that is
+            // still playing.
+            holdsAudioSession = SharedAudioSession.shared.acquire()
+        } else if interval == nil, holdsAudioSession {
+            // No window to keep the app running for: turned off, disconnected,
+            // closed in the background, or put away without it. Let go in the
+            // foreground too, not only in the background.
             holdsAudioSession = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            SharedAudioSession.shared.release()
         }
         if let interval, pacer.interval != interval {
             pacer.interval = interval

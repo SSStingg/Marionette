@@ -287,7 +287,8 @@ private final class Pipeline: @unchecked Sendable {
     private var consecutiveDroppedFrames = 0
     private var cushion: PlayoutCushion
     private var nextPresentation: ContinuousClock.Instant?
-    private var isSessionConfigured = false
+    private var holdsAudioSession = false
+    private var sessionNeedsReactivation = false
     private var retryStartAfter: ContinuousClock.Instant?
     private var startFailures = 0
     /// Set when the system pulled the engine or the media services from under it.
@@ -387,7 +388,10 @@ private final class Pipeline: @unchecked Sendable {
         engine?.mainMixerNode.outputVolume = muted ? 0 : 1
     }
 
-    func tearDown() {
+    /// Stops the engine. The audio-session hold goes with it, unless the engine is being
+    /// rebuilt at once, in which case the hold is kept and the session reactivated for the
+    /// new engine instead of being deactivated and activated again in between.
+    func tearDown(forRebuild: Bool = false) {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
         node?.stop()
@@ -404,9 +408,11 @@ private final class Pipeline: @unchecked Sendable {
         retryStartAfter = nil
         startFailures = 0
         needsRebuild = false
-        // The shared audio session is left active: with `.mixWithOthers` an idle, active session
-        // costs nothing and ducks nobody, and another player of this app (a second window's
-        // session) may still be using it.
+        if holdsAudioSession, !forRebuild {
+            holdsAudioSession = false
+            sessionNeedsReactivation = false
+            SharedAudioSession.shared.release()
+        }
     }
 
     func renderOffline(frameCount: Int) -> [Float]? {
@@ -436,7 +442,7 @@ private final class Pipeline: @unchecked Sendable {
     /// built again on the next chunk.
     func systemReset(sessionToo: Bool) {
         needsRebuild = true
-        if sessionToo { isSessionConfigured = false }
+        if sessionToo, holdsAudioSession { sessionNeedsReactivation = true }
     }
 
     // MARK: Engine
@@ -449,7 +455,7 @@ private final class Pipeline: @unchecked Sendable {
         }
         if needsRebuild {
             let failures = startFailures
-            tearDown()
+            tearDown(forRebuild: true)
             startFailures = failures
         }
 
@@ -553,23 +559,21 @@ private final class Pipeline: @unchecked Sendable {
         #endif
     }
 
-    /// Activates the shared audio session for playback. False while it cannot be, in which case it
-    /// is tried again a while later.
+    /// Takes this player's hold on the shared audio session, or reactivates it after the
+    /// system deactivated it under the hold. False while it cannot be, in which case it is
+    /// tried again a while later.
     private func configureSessionIfNeeded() -> Bool {
-        #if !os(macOS)
-        guard output == .device, !isSessionConfigured else { return true }
-        let session = AVAudioSession.sharedInstance()
-        // Remote sound is the point of the session, so it plays with the silent switch on, but it
-        // mixes with whatever else is playing instead of taking over.
-        do {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-        } catch {
+        guard output == .device else { return true }
+        if holdsAudioSession, !sessionNeedsReactivation { return true }
+        let isActive = holdsAudioSession
+            ? SharedAudioSession.shared.reactivate()
+            : SharedAudioSession.shared.acquire()
+        guard isActive else {
             retryStartAfter = .now + .seconds(1)
             return false
         }
-        isSessionConfigured = true
-        #endif
+        holdsAudioSession = true
+        sessionNeedsReactivation = false
         return true
     }
 
