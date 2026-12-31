@@ -118,6 +118,15 @@ public final class TCPByteStream: ByteStream {
         diagnosticSink.withLock { $0 }?(line)
     }
 
+    /// A host name as peers are matched by: case does not matter, and a
+    /// trailing dot (a fully-qualified `mac.example.ts.net.`) names the
+    /// same peer as without it.
+    public static func normalisedHost(_ host: String) -> String {
+        var host = host.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        return host
+    }
+
     public static func isTailnetHost(_ host: String) -> Bool {
         var h = host.lowercased()
         if h.hasSuffix(".") { h.removeLast() }

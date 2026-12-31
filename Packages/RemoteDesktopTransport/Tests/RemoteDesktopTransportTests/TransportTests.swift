@@ -371,6 +371,12 @@ private final class CoalescingSOCKSProxy: Sendable {
         #expect(!TCPByteStream.isTailnetHost("fd7a:115c:a1e0::zzzz"))
     }
 
+    @Test func peerHostsMatchIgnoringCaseAndATrailingDot() {
+        #expect(TCPByteStream.normalisedHost("Mac.Example.TS.Net.") == "mac.example.ts.net")
+        #expect(TCPByteStream.normalisedHost("mac.example.ts.net") == "mac.example.ts.net")
+        #expect(TCPByteStream.normalisedHost("100.64.1.2") == "100.64.1.2")
+    }
+
     @Test func aProxyInTheSystemSettingsIsFoundForEachDestination() {
         let settings = [
             "SOCKSEnable": 1, "SOCKSProxy": "10.0.0.9", "SOCKSPort": 1080,

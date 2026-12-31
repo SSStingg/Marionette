@@ -15,11 +15,33 @@ struct ConnectionPing: View {
     @State private var tailscale = EmbeddedTailscale.shared
     @State private var milliseconds: Int?
 
-    private var endpoint: Endpoint? { session.connectedEndpoint }
+    /// Nothing to measure for a demo, or through an SSH tunnel: dialling
+    /// the computer directly would bypass the tunnel the session took.
+    private var endpoint: Endpoint? {
+        guard !session.computer.isDemo, !session.computer.tunnel.isEnabled else { return nil }
+        return session.connectedEndpoint
+    }
 
     private var colour: Color {
         guard let endpoint, TCPByteStream.isTailnetHost(endpoint.host) else { return .blue }
-        return tailscale.peerPath(forHost: endpoint.host) == .relay ? .orange : .green
+        // Unknown is grey, never a guessed green: the peer may be reached
+        // by a system VPN, or its path may not have settled yet.
+        switch tailscale.peerPath(forHost: endpoint.host) {
+        case .direct: return .green
+        case .relay: return .orange
+        case nil: return .gray
+        }
+    }
+
+    private var pathName: String {
+        guard let endpoint, TCPByteStream.isTailnetHost(endpoint.host) else {
+            return String(localized: "Other connection")
+        }
+        switch tailscale.peerPath(forHost: endpoint.host) {
+        case .direct: return String(localized: "Direct")
+        case .relay: return String(localized: "Relay")
+        case nil: return String(localized: "Checking")
+        }
     }
 
     var body: some View {
@@ -37,7 +59,7 @@ struct ConnectionPing: View {
         .frame(width: 40, height: 40)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ping")
-        .accessibilityValue(milliseconds.map { "\($0) ms" } ?? "--")
+        .accessibilityValue("\(pathName), \(milliseconds.map { "\($0) ms" } ?? "--")")
         .accessibilityIdentifier("connection-ping")
         .task(id: endpoint) { await measure() }
     }

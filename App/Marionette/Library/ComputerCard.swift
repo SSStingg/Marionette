@@ -15,6 +15,7 @@ struct ComputerCard: View {
     var isInFront = true
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tailscale = EmbeddedTailscale.shared
     @State private var probe: Probe = .checking
 
@@ -54,6 +55,7 @@ struct ComputerCard: View {
     /// a peer's 5900 every few seconds can throttle its screensharingd).
     /// Behind an SSH tunnel only the tunnel server is dialled directly.
     private var probeEndpoints: [Endpoint] {
+        guard !configuration.isDemo else { return [] }
         let endpoints = configuration.tunnel.isEnabled
             ? [configuration.tunnelServer] : configuration.endpoints
         return endpoints.filter { !$0.host.isEmpty && !TCPByteStream.isTailnetHost($0.host) }
@@ -85,7 +87,7 @@ struct ComputerCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(configuration.displayName)
         .accessibilityValue([subtitle, dotValue].joined(separator: ", "))
-        .task(id: isInFront ? probeEndpoints : []) { await watchReachability() }
+        .task(id: isInFront && scenePhase == .active ? probeEndpoints : []) { await watchReachability() }
         .accessibilityHint("Connects to this computer")
         .accessibilityAddTraits(.isButton)
     }
@@ -94,7 +96,7 @@ struct ComputerCard: View {
     /// the card is on screen. Any one answering is enough.
     private func watchReachability() async {
         let endpoints = probeEndpoints
-        guard isInFront else { return }
+        guard isInFront, scenePhase == .active else { return }
         guard !endpoints.isEmpty else { probe = .unreachable; return }
         while !Task.isCancelled {
             let started = ContinuousClock.now

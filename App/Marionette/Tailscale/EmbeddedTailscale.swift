@@ -42,26 +42,19 @@ final class EmbeddedTailscale {
     /// alone: with several machines active, another peer's direct path
     /// says nothing about this one's.
     func peerPath(forHost host: String) -> PeerPath? {
-        let wanted = Self.normalisedHost(host)
-        return devices.first { $0.addresses.contains { Self.normalisedHost($0) == wanted } }?.path
+        let wanted = TCPByteStream.normalisedHost(host)
+        return devices.first { $0.addresses.contains { TCPByteStream.normalisedHost($0) == wanted } }?.path
     }
 
-    /// A trailing dot (a fully-qualified `mac.example.ts.net.`) names the
-    /// same peer as without it, and case does not matter.
-    static func normalisedHost(_ host: String) -> String {
-        var host = host.lowercased()
-        if host.hasSuffix(".") { host.removeLast() }
-        return host
-    }
 
     /// Whether any of `hosts` is a tailnet peer the node currently sees
     /// online. The home card's dot uses this for Tailscale addresses:
     /// Bonjour only ever finds the local `.local` name, so a card saved
     /// by its tailnet name/IP would never light up from discovery alone.
     func isPeerOnline(hosts: [String]) -> Bool {
-        let wanted = Set(hosts.map(Self.normalisedHost))
+        let wanted = Set(hosts.map(TCPByteStream.normalisedHost))
         return devices.contains { device in
-            device.online && !wanted.isDisjoint(with: device.addresses.map(Self.normalisedHost))
+            device.online && !wanted.isDisjoint(with: device.addresses.map(TCPByteStream.normalisedHost))
         }
     }
 
